@@ -7,12 +7,12 @@
 package genproto
 
 import (
+	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
-
-	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
-	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
 
 const (
@@ -21,6 +21,58 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+type NodeStatus int32
+
+const (
+	NodeStatus_NODE_STATUS_UNSPECIFIED NodeStatus = 0 // zero value required
+	NodeStatus_NODE_STATUS_HEALTHY     NodeStatus = 1 // node is up and healthy
+	NodeStatus_NODE_STATUS_DEGRADED    NodeStatus = 2 // node is up but something is wrong (high corruption rate, low disk)
+	NodeStatus_NODE_STATUS_UNHEALTHY   NodeStatus = 3 // node is up but should not receive traffic
+)
+
+// Enum value maps for NodeStatus.
+var (
+	NodeStatus_name = map[int32]string{
+		0: "NODE_STATUS_UNSPECIFIED",
+		1: "NODE_STATUS_HEALTHY",
+		2: "NODE_STATUS_DEGRADED",
+		3: "NODE_STATUS_UNHEALTHY",
+	}
+	NodeStatus_value = map[string]int32{
+		"NODE_STATUS_UNSPECIFIED": 0,
+		"NODE_STATUS_HEALTHY":     1,
+		"NODE_STATUS_DEGRADED":    2,
+		"NODE_STATUS_UNHEALTHY":   3,
+	}
+)
+
+func (x NodeStatus) Enum() *NodeStatus {
+	p := new(NodeStatus)
+	*p = x
+	return p
+}
+
+func (x NodeStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (NodeStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_granite_proto_enumTypes[0].Descriptor()
+}
+
+func (NodeStatus) Type() protoreflect.EnumType {
+	return &file_proto_granite_proto_enumTypes[0]
+}
+
+func (x NodeStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use NodeStatus.Descriptor instead.
+func (NodeStatus) EnumDescriptor() ([]byte, []int) {
+	return file_proto_granite_proto_rawDescGZIP(), []int{0}
+}
 
 type PutChunkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -154,6 +206,7 @@ func (x *GetChunkRequest) GetChunkId() string {
 
 type DeleteChunkRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChunkId       string                 `protobuf:"bytes,1,opt,name=chunk_id,json=chunkId,proto3" json:"chunk_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -188,26 +241,34 @@ func (*DeleteChunkRequest) Descriptor() ([]byte, []int) {
 	return file_proto_granite_proto_rawDescGZIP(), []int{2}
 }
 
-type StatChunkRequest struct {
+func (x *DeleteChunkRequest) GetChunkId() string {
+	if x != nil {
+		return x.ChunkId
+	}
+	return ""
+}
+
+type ChunkStatRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChunkId       string                 `protobuf:"bytes,1,opt,name=chunk_id,json=chunkId,proto3" json:"chunk_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *StatChunkRequest) Reset() {
-	*x = StatChunkRequest{}
+func (x *ChunkStatRequest) Reset() {
+	*x = ChunkStatRequest{}
 	mi := &file_proto_granite_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *StatChunkRequest) String() string {
+func (x *ChunkStatRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*StatChunkRequest) ProtoMessage() {}
+func (*ChunkStatRequest) ProtoMessage() {}
 
-func (x *StatChunkRequest) ProtoReflect() protoreflect.Message {
+func (x *ChunkStatRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_proto_granite_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -219,45 +280,16 @@ func (x *StatChunkRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use StatChunkRequest.ProtoReflect.Descriptor instead.
-func (*StatChunkRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use ChunkStatRequest.ProtoReflect.Descriptor instead.
+func (*ChunkStatRequest) Descriptor() ([]byte, []int) {
 	return file_proto_granite_proto_rawDescGZIP(), []int{3}
 }
 
-type ScrubRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ScrubRequest) Reset() {
-	*x = ScrubRequest{}
-	mi := &file_proto_granite_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ScrubRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ScrubRequest) ProtoMessage() {}
-
-func (x *ScrubRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_granite_proto_msgTypes[4]
+func (x *ChunkStatRequest) GetChunkId() string {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
+		return x.ChunkId
 	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ScrubRequest.ProtoReflect.Descriptor instead.
-func (*ScrubRequest) Descriptor() ([]byte, []int) {
-	return file_proto_granite_proto_rawDescGZIP(), []int{4}
+	return ""
 }
 
 type HealthRequest struct {
@@ -268,7 +300,7 @@ type HealthRequest struct {
 
 func (x *HealthRequest) Reset() {
 	*x = HealthRequest{}
-	mi := &file_proto_granite_proto_msgTypes[5]
+	mi := &file_proto_granite_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -280,7 +312,7 @@ func (x *HealthRequest) String() string {
 func (*HealthRequest) ProtoMessage() {}
 
 func (x *HealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_granite_proto_msgTypes[5]
+	mi := &file_proto_granite_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -293,6 +325,42 @@ func (x *HealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
 func (*HealthRequest) Descriptor() ([]byte, []int) {
+	return file_proto_granite_proto_rawDescGZIP(), []int{4}
+}
+
+type ScrubRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScrubRequest) Reset() {
+	*x = ScrubRequest{}
+	mi := &file_proto_granite_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScrubRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScrubRequest) ProtoMessage() {}
+
+func (x *ScrubRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_granite_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScrubRequest.ProtoReflect.Descriptor instead.
+func (*ScrubRequest) Descriptor() ([]byte, []int) {
 	return file_proto_granite_proto_rawDescGZIP(), []int{5}
 }
 
@@ -432,6 +500,8 @@ func (*GetChunkResponse_Chunk) isGetChunkResponse_Data() {}
 
 type DeleteChunkResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChunkId       string                 `protobuf:"bytes,1,opt,name=chunk_id,json=chunkId,proto3" json:"chunk_id,omitempty"`
+	Size          int64                  `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -466,8 +536,23 @@ func (*DeleteChunkResponse) Descriptor() ([]byte, []int) {
 	return file_proto_granite_proto_rawDescGZIP(), []int{8}
 }
 
+func (x *DeleteChunkResponse) GetChunkId() string {
+	if x != nil {
+		return x.ChunkId
+	}
+	return ""
+}
+
+func (x *DeleteChunkResponse) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
 type ChunkStatResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Meta          *GetChunkMeta          `protobuf:"bytes,1,opt,name=meta,proto3" json:"meta,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -502,51 +587,29 @@ func (*ChunkStatResponse) Descriptor() ([]byte, []int) {
 	return file_proto_granite_proto_rawDescGZIP(), []int{9}
 }
 
-type ScrubEvent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ScrubEvent) Reset() {
-	*x = ScrubEvent{}
-	mi := &file_proto_granite_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ScrubEvent) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ScrubEvent) ProtoMessage() {}
-
-func (x *ScrubEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_granite_proto_msgTypes[10]
+func (x *ChunkStatResponse) GetMeta() *GetChunkMeta {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
+		return x.Meta
 	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ScrubEvent.ProtoReflect.Descriptor instead.
-func (*ScrubEvent) Descriptor() ([]byte, []int) {
-	return file_proto_granite_proto_rawDescGZIP(), []int{10}
+	return nil
 }
 
 type HealthResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Zone          string                 `protobuf:"bytes,2,opt,name=zone,proto3" json:"zone,omitempty"`
+	Region        string                 `protobuf:"bytes,3,opt,name=region,proto3" json:"region,omitempty"`
+	Status        NodeStatus             `protobuf:"varint,4,opt,name=status,proto3,enum=granite.NodeStatus" json:"status,omitempty"`
+	UptimeSeconds int64                  `protobuf:"varint,5,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
+	UsedBytes     int64                  `protobuf:"varint,6,opt,name=used_bytes,json=usedBytes,proto3" json:"used_bytes,omitempty"`
+	TotalChunks   int64                  `protobuf:"varint,7,opt,name=total_chunks,json=totalChunks,proto3" json:"total_chunks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_proto_granite_proto_msgTypes[11]
+	mi := &file_proto_granite_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -558,7 +621,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_granite_proto_msgTypes[11]
+	mi := &file_proto_granite_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -571,6 +634,91 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
+	return file_proto_granite_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *HealthResponse) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *HealthResponse) GetZone() string {
+	if x != nil {
+		return x.Zone
+	}
+	return ""
+}
+
+func (x *HealthResponse) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
+}
+
+func (x *HealthResponse) GetStatus() NodeStatus {
+	if x != nil {
+		return x.Status
+	}
+	return NodeStatus_NODE_STATUS_UNSPECIFIED
+}
+
+func (x *HealthResponse) GetUptimeSeconds() int64 {
+	if x != nil {
+		return x.UptimeSeconds
+	}
+	return 0
+}
+
+func (x *HealthResponse) GetUsedBytes() int64 {
+	if x != nil {
+		return x.UsedBytes
+	}
+	return 0
+}
+
+func (x *HealthResponse) GetTotalChunks() int64 {
+	if x != nil {
+		return x.TotalChunks
+	}
+	return 0
+}
+
+type ScrubEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScrubEvent) Reset() {
+	*x = ScrubEvent{}
+	mi := &file_proto_granite_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScrubEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScrubEvent) ProtoMessage() {}
+
+func (x *ScrubEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_granite_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScrubEvent.ProtoReflect.Descriptor instead.
+func (*ScrubEvent) Descriptor() ([]byte, []int) {
 	return file_proto_granite_proto_rawDescGZIP(), []int{11}
 }
 
@@ -645,8 +793,12 @@ func (x *PutChunkMeta) GetSizeBytes() int64 {
 type GetChunkMeta struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ChunkId       string                 `protobuf:"bytes,1,opt,name=chunk_id,json=chunkId,proto3" json:"chunk_id,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	Checksum      uint32                 `protobuf:"varint,3,opt,name=checksum,proto3" json:"checksum,omitempty"`
+	BlobId        string                 `protobuf:"bytes,2,opt,name=blob_id,json=blobId,proto3" json:"blob_id,omitempty"`
+	ChunkIndex    int32                  `protobuf:"varint,3,opt,name=chunk_index,json=chunkIndex,proto3" json:"chunk_index,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Checksum      uint32                 `protobuf:"varint,5,opt,name=checksum,proto3" json:"checksum,omitempty"`
+	Status        *string                `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3,oneof" json:"created_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -688,6 +840,20 @@ func (x *GetChunkMeta) GetChunkId() string {
 	return ""
 }
 
+func (x *GetChunkMeta) GetBlobId() string {
+	if x != nil {
+		return x.BlobId
+	}
+	return ""
+}
+
+func (x *GetChunkMeta) GetChunkIndex() int32 {
+	if x != nil {
+		return x.ChunkIndex
+	}
+	return 0
+}
+
 func (x *GetChunkMeta) GetSizeBytes() int64 {
 	if x != nil {
 		return x.SizeBytes
@@ -702,53 +868,94 @@ func (x *GetChunkMeta) GetChecksum() uint32 {
 	return 0
 }
 
+func (x *GetChunkMeta) GetStatus() string {
+	if x != nil && x.Status != nil {
+		return *x.Status
+	}
+	return ""
+}
+
+func (x *GetChunkMeta) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
 var File_proto_granite_proto protoreflect.FileDescriptor
 
 const file_proto_granite_proto_rawDesc = "" +
 	"\n" +
-	"\x13proto/granite.proto\x12\agranite\"^\n" +
+	"\x13proto/granite.proto\x12\agranite\x1a\x1fgoogle/protobuf/timestamp.proto\"^\n" +
 	"\x0fPutChunkRequest\x12+\n" +
 	"\x04meta\x18\x01 \x01(\v2\x15.granite.PutChunkMetaH\x00R\x04meta\x12\x16\n" +
 	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x06\n" +
 	"\x04data\",\n" +
 	"\x0fGetChunkRequest\x12\x19\n" +
-	"\bchunk_id\x18\x01 \x01(\tR\achunkId\"\x14\n" +
-	"\x12DeleteChunkRequest\"\x12\n" +
-	"\x10StatChunkRequest\"\x0e\n" +
-	"\fScrubRequest\"\x0f\n" +
-	"\rHealthRequest\"I\n" +
+	"\bchunk_id\x18\x01 \x01(\tR\achunkId\"/\n" +
+	"\x12DeleteChunkRequest\x12\x19\n" +
+	"\bchunk_id\x18\x01 \x01(\tR\achunkId\"-\n" +
+	"\x10ChunkStatRequest\x12\x19\n" +
+	"\bchunk_id\x18\x01 \x01(\tR\achunkId\"\x0f\n" +
+	"\rHealthRequest\"\x0e\n" +
+	"\fScrubRequest\"I\n" +
 	"\x10PutChunkResponse\x12\x19\n" +
 	"\bchunk_id\x18\x01 \x01(\tR\achunkId\x12\x1a\n" +
 	"\bchecksum\x18\x02 \x01(\rR\bchecksum\"_\n" +
 	"\x10GetChunkResponse\x12+\n" +
 	"\x04meta\x18\x01 \x01(\v2\x15.granite.GetChunkMetaH\x00R\x04meta\x12\x16\n" +
 	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x06\n" +
-	"\x04data\"\x15\n" +
-	"\x13DeleteChunkResponse\"\x13\n" +
-	"\x11ChunkStatResponse\"\f\n" +
+	"\x04data\"D\n" +
+	"\x13DeleteChunkResponse\x12\x19\n" +
+	"\bchunk_id\x18\x01 \x01(\tR\achunkId\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\x03R\x04size\">\n" +
+	"\x11ChunkStatResponse\x12)\n" +
+	"\x04meta\x18\x01 \x01(\v2\x15.granite.GetChunkMetaR\x04meta\"\xeb\x01\n" +
+	"\x0eHealthResponse\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x12\n" +
+	"\x04zone\x18\x02 \x01(\tR\x04zone\x12\x16\n" +
+	"\x06region\x18\x03 \x01(\tR\x06region\x12+\n" +
+	"\x06status\x18\x04 \x01(\x0e2\x13.granite.NodeStatusR\x06status\x12%\n" +
+	"\x0euptime_seconds\x18\x05 \x01(\x03R\ruptimeSeconds\x12\x1d\n" +
 	"\n" +
-	"ScrubEvent\"\x10\n" +
-	"\x0eHealthResponse\"\x82\x01\n" +
+	"used_bytes\x18\x06 \x01(\x03R\tusedBytes\x12!\n" +
+	"\ftotal_chunks\x18\a \x01(\x03R\vtotalChunks\"\f\n" +
+	"\n" +
+	"ScrubEvent\"\x82\x01\n" +
 	"\fPutChunkMeta\x12\x19\n" +
 	"\bchunk_id\x18\x01 \x01(\tR\achunkId\x12\x17\n" +
 	"\ablob_id\x18\x02 \x01(\tR\x06blobId\x12\x1f\n" +
 	"\vchunk_index\x18\x03 \x01(\x05R\n" +
 	"chunkIndex\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\"d\n" +
+	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\"\x95\x02\n" +
 	"\fGetChunkMeta\x12\x19\n" +
-	"\bchunk_id\x18\x01 \x01(\tR\achunkId\x12\x1d\n" +
+	"\bchunk_id\x18\x01 \x01(\tR\achunkId\x12\x17\n" +
+	"\ablob_id\x18\x02 \x01(\tR\x06blobId\x12\x1f\n" +
+	"\vchunk_index\x18\x03 \x01(\x05R\n" +
+	"chunkIndex\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x1a\n" +
-	"\bchecksum\x18\x03 \x01(\rR\bchecksum2\x99\x03\n" +
+	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\x12\x1a\n" +
+	"\bchecksum\x18\x05 \x01(\rR\bchecksum\x12\x1b\n" +
+	"\x06status\x18\x06 \x01(\tH\x00R\x06status\x88\x01\x01\x12>\n" +
+	"\n" +
+	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x01R\tcreatedAt\x88\x01\x01B\t\n" +
+	"\a_statusB\r\n" +
+	"\v_created_at*w\n" +
+	"\n" +
+	"NodeStatus\x12\x1b\n" +
+	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13NODE_STATUS_HEALTHY\x10\x01\x12\x18\n" +
+	"\x14NODE_STATUS_DEGRADED\x10\x02\x12\x19\n" +
+	"\x15NODE_STATUS_UNHEALTHY\x10\x032\x99\x03\n" +
 	"\aGranite\x12A\n" +
 	"\bPutChunk\x12\x18.granite.PutChunkRequest\x1a\x19.granite.PutChunkResponse(\x01\x12A\n" +
 	"\bGetChunk\x12\x18.granite.GetChunkRequest\x1a\x19.granite.GetChunkResponse0\x01\x12H\n" +
 	"\vDeleteChunk\x12\x1b.granite.DeleteChunkRequest\x1a\x1c.granite.DeleteChunkResponse\x12B\n" +
-	"\tStatChunk\x12\x19.granite.StatChunkRequest\x1a\x1a.granite.ChunkStatResponse\x12;\n" +
-	"\vScrubVolume\x12\x15.granite.ScrubRequest\x1a\x13.granite.ScrubEvent0\x01\x12=\n" +
+	"\tChunkStat\x12\x19.granite.ChunkStatRequest\x1a\x1a.granite.ChunkStatResponse\x12=\n" +
 	"\n" +
-	"NodeHealth\x12\x16.granite.HealthRequest\x1a\x17.granite.HealthResponseB\fZ\n" +
+	"NodeHealth\x12\x16.granite.HealthRequest\x1a\x17.granite.HealthResponse\x12;\n" +
+	"\vScrubVolume\x12\x15.granite.ScrubRequest\x1a\x13.granite.ScrubEvent0\x01B\fZ\n" +
 	"./genprotob\x06proto3"
 
 var (
@@ -763,43 +970,49 @@ func file_proto_granite_proto_rawDescGZIP() []byte {
 	return file_proto_granite_proto_rawDescData
 }
 
+var file_proto_granite_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_proto_granite_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_proto_granite_proto_goTypes = []any{
-	(*PutChunkRequest)(nil),     // 0: granite.PutChunkRequest
-	(*GetChunkRequest)(nil),     // 1: granite.GetChunkRequest
-	(*DeleteChunkRequest)(nil),  // 2: granite.DeleteChunkRequest
-	(*StatChunkRequest)(nil),    // 3: granite.StatChunkRequest
-	(*ScrubRequest)(nil),        // 4: granite.ScrubRequest
-	(*HealthRequest)(nil),       // 5: granite.HealthRequest
-	(*PutChunkResponse)(nil),    // 6: granite.PutChunkResponse
-	(*GetChunkResponse)(nil),    // 7: granite.GetChunkResponse
-	(*DeleteChunkResponse)(nil), // 8: granite.DeleteChunkResponse
-	(*ChunkStatResponse)(nil),   // 9: granite.ChunkStatResponse
-	(*ScrubEvent)(nil),          // 10: granite.ScrubEvent
-	(*HealthResponse)(nil),      // 11: granite.HealthResponse
-	(*PutChunkMeta)(nil),        // 12: granite.PutChunkMeta
-	(*GetChunkMeta)(nil),        // 13: granite.GetChunkMeta
+	(NodeStatus)(0),               // 0: granite.NodeStatus
+	(*PutChunkRequest)(nil),       // 1: granite.PutChunkRequest
+	(*GetChunkRequest)(nil),       // 2: granite.GetChunkRequest
+	(*DeleteChunkRequest)(nil),    // 3: granite.DeleteChunkRequest
+	(*ChunkStatRequest)(nil),      // 4: granite.ChunkStatRequest
+	(*HealthRequest)(nil),         // 5: granite.HealthRequest
+	(*ScrubRequest)(nil),          // 6: granite.ScrubRequest
+	(*PutChunkResponse)(nil),      // 7: granite.PutChunkResponse
+	(*GetChunkResponse)(nil),      // 8: granite.GetChunkResponse
+	(*DeleteChunkResponse)(nil),   // 9: granite.DeleteChunkResponse
+	(*ChunkStatResponse)(nil),     // 10: granite.ChunkStatResponse
+	(*HealthResponse)(nil),        // 11: granite.HealthResponse
+	(*ScrubEvent)(nil),            // 12: granite.ScrubEvent
+	(*PutChunkMeta)(nil),          // 13: granite.PutChunkMeta
+	(*GetChunkMeta)(nil),          // 14: granite.GetChunkMeta
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
 }
 var file_proto_granite_proto_depIdxs = []int32{
-	12, // 0: granite.PutChunkRequest.meta:type_name -> granite.PutChunkMeta
-	13, // 1: granite.GetChunkResponse.meta:type_name -> granite.GetChunkMeta
-	0,  // 2: granite.Granite.PutChunk:input_type -> granite.PutChunkRequest
-	1,  // 3: granite.Granite.GetChunk:input_type -> granite.GetChunkRequest
-	2,  // 4: granite.Granite.DeleteChunk:input_type -> granite.DeleteChunkRequest
-	3,  // 5: granite.Granite.StatChunk:input_type -> granite.StatChunkRequest
-	4,  // 6: granite.Granite.ScrubVolume:input_type -> granite.ScrubRequest
-	5,  // 7: granite.Granite.NodeHealth:input_type -> granite.HealthRequest
-	6,  // 8: granite.Granite.PutChunk:output_type -> granite.PutChunkResponse
-	7,  // 9: granite.Granite.GetChunk:output_type -> granite.GetChunkResponse
-	8,  // 10: granite.Granite.DeleteChunk:output_type -> granite.DeleteChunkResponse
-	9,  // 11: granite.Granite.StatChunk:output_type -> granite.ChunkStatResponse
-	10, // 12: granite.Granite.ScrubVolume:output_type -> granite.ScrubEvent
-	11, // 13: granite.Granite.NodeHealth:output_type -> granite.HealthResponse
-	8,  // [8:14] is the sub-list for method output_type
-	2,  // [2:8] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	13, // 0: granite.PutChunkRequest.meta:type_name -> granite.PutChunkMeta
+	14, // 1: granite.GetChunkResponse.meta:type_name -> granite.GetChunkMeta
+	14, // 2: granite.ChunkStatResponse.meta:type_name -> granite.GetChunkMeta
+	0,  // 3: granite.HealthResponse.status:type_name -> granite.NodeStatus
+	15, // 4: granite.GetChunkMeta.created_at:type_name -> google.protobuf.Timestamp
+	1,  // 5: granite.Granite.PutChunk:input_type -> granite.PutChunkRequest
+	2,  // 6: granite.Granite.GetChunk:input_type -> granite.GetChunkRequest
+	3,  // 7: granite.Granite.DeleteChunk:input_type -> granite.DeleteChunkRequest
+	4,  // 8: granite.Granite.ChunkStat:input_type -> granite.ChunkStatRequest
+	5,  // 9: granite.Granite.NodeHealth:input_type -> granite.HealthRequest
+	6,  // 10: granite.Granite.ScrubVolume:input_type -> granite.ScrubRequest
+	7,  // 11: granite.Granite.PutChunk:output_type -> granite.PutChunkResponse
+	8,  // 12: granite.Granite.GetChunk:output_type -> granite.GetChunkResponse
+	9,  // 13: granite.Granite.DeleteChunk:output_type -> granite.DeleteChunkResponse
+	10, // 14: granite.Granite.ChunkStat:output_type -> granite.ChunkStatResponse
+	11, // 15: granite.Granite.NodeHealth:output_type -> granite.HealthResponse
+	12, // 16: granite.Granite.ScrubVolume:output_type -> granite.ScrubEvent
+	11, // [11:17] is the sub-list for method output_type
+	5,  // [5:11] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_proto_granite_proto_init() }
@@ -815,18 +1028,20 @@ func file_proto_granite_proto_init() {
 		(*GetChunkResponse_Meta)(nil),
 		(*GetChunkResponse_Chunk)(nil),
 	}
+	file_proto_granite_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_granite_proto_rawDesc), len(file_proto_granite_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_proto_granite_proto_goTypes,
 		DependencyIndexes: file_proto_granite_proto_depIdxs,
+		EnumInfos:         file_proto_granite_proto_enumTypes,
 		MessageInfos:      file_proto_granite_proto_msgTypes,
 	}.Build()
 	File_proto_granite_proto = out.File

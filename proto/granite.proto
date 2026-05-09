@@ -2,13 +2,22 @@ syntax = "proto3";
 package granite;
 option go_package = "./genproto";
 
+import "google/protobuf/timestamp.proto";
+
+enum NodeStatus {
+  NODE_STATUS_UNSPECIFIED = 0;  // zero value required
+  NODE_STATUS_HEALTHY     = 1;  // node is up and healthy
+  NODE_STATUS_DEGRADED    = 2;  // node is up but something is wrong (high corruption rate, low disk)
+  NODE_STATUS_UNHEALTHY   = 3;  // node is up but should not receive traffic
+}
+
 service Granite {
   rpc PutChunk(stream PutChunkRequest) returns (PutChunkResponse);
   rpc GetChunk(GetChunkRequest) returns (stream GetChunkResponse);
   rpc DeleteChunk(DeleteChunkRequest) returns (DeleteChunkResponse);
-  rpc StatChunk(StatChunkRequest) returns (ChunkStatResponse);
-  rpc ScrubVolume(ScrubRequest) returns (stream ScrubEvent);
+  rpc ChunkStat(ChunkStatRequest) returns (ChunkStatResponse);
   rpc NodeHealth(HealthRequest) returns (HealthResponse);
+  rpc ScrubVolume(ScrubRequest) returns (stream ScrubEvent);
 }
 
 message PutChunkRequest {
@@ -25,13 +34,17 @@ message GetChunkRequest {
   string chunk_id = 1;
 }
 
-message DeleteChunkRequest {}
+message DeleteChunkRequest {
+  string chunk_id = 1;
+}
 
-message StatChunkRequest {}
-
-message ScrubRequest {}
+message ChunkStatRequest {
+  string chunk_id = 1;
+}
 
 message HealthRequest {}
+
+message ScrubRequest {}
 
 message PutChunkResponse {
   string chunk_id    = 1;
@@ -45,13 +58,26 @@ message GetChunkResponse {
   }
 }
 
-message DeleteChunkResponse {}
+message DeleteChunkResponse {
+    string chunk_id = 1;
+    int64 size = 2;
+}
 
-message ChunkStatResponse {}
+message ChunkStatResponse {
+  GetChunkMeta meta = 1;
+}
+
+message HealthResponse {
+  string node_id = 1;
+  string zone = 2;
+  string region = 3;
+  NodeStatus status = 4;
+  int64 uptime_seconds = 5;
+  int64 used_bytes = 6;
+  int64 total_chunks = 7; 
+}
 
 message ScrubEvent {}
-
-message HealthResponse {}
 
 message PutChunkMeta {
   string chunk_id    = 1;
@@ -62,6 +88,10 @@ message PutChunkMeta {
 
 message GetChunkMeta {
   string chunk_id = 1;
-  int64  size_bytes = 2;
-  uint32 checksum   = 3;
+  string blob_id = 2;
+  int32 chunk_index = 3;
+  int64 size_bytes = 4;
+  uint32 checksum = 5;
+  optional string status = 6;
+  optional google.protobuf.Timestamp created_at = 7;
 }

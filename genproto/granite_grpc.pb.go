@@ -22,9 +22,9 @@ const (
 	Granite_PutChunk_FullMethodName    = "/granite.Granite/PutChunk"
 	Granite_GetChunk_FullMethodName    = "/granite.Granite/GetChunk"
 	Granite_DeleteChunk_FullMethodName = "/granite.Granite/DeleteChunk"
-	Granite_StatChunk_FullMethodName   = "/granite.Granite/StatChunk"
-	Granite_ScrubVolume_FullMethodName = "/granite.Granite/ScrubVolume"
+	Granite_ChunkStat_FullMethodName   = "/granite.Granite/ChunkStat"
 	Granite_NodeHealth_FullMethodName  = "/granite.Granite/NodeHealth"
+	Granite_ScrubVolume_FullMethodName = "/granite.Granite/ScrubVolume"
 )
 
 // GraniteClient is the client API for Granite service.
@@ -34,9 +34,9 @@ type GraniteClient interface {
 	PutChunk(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PutChunkRequest, PutChunkResponse], error)
 	GetChunk(ctx context.Context, in *GetChunkRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetChunkResponse], error)
 	DeleteChunk(ctx context.Context, in *DeleteChunkRequest, opts ...grpc.CallOption) (*DeleteChunkResponse, error)
-	StatChunk(ctx context.Context, in *StatChunkRequest, opts ...grpc.CallOption) (*ChunkStatResponse, error)
-	ScrubVolume(ctx context.Context, in *ScrubRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ScrubEvent], error)
+	ChunkStat(ctx context.Context, in *ChunkStatRequest, opts ...grpc.CallOption) (*ChunkStatResponse, error)
 	NodeHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
+	ScrubVolume(ctx context.Context, in *ScrubRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ScrubEvent], error)
 }
 
 type graniteClient struct {
@@ -89,10 +89,20 @@ func (c *graniteClient) DeleteChunk(ctx context.Context, in *DeleteChunkRequest,
 	return out, nil
 }
 
-func (c *graniteClient) StatChunk(ctx context.Context, in *StatChunkRequest, opts ...grpc.CallOption) (*ChunkStatResponse, error) {
+func (c *graniteClient) ChunkStat(ctx context.Context, in *ChunkStatRequest, opts ...grpc.CallOption) (*ChunkStatResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ChunkStatResponse)
-	err := c.cc.Invoke(ctx, Granite_StatChunk_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, Granite_ChunkStat_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *graniteClient) NodeHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HealthResponse)
+	err := c.cc.Invoke(ctx, Granite_NodeHealth_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,16 +128,6 @@ func (c *graniteClient) ScrubVolume(ctx context.Context, in *ScrubRequest, opts 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Granite_ScrubVolumeClient = grpc.ServerStreamingClient[ScrubEvent]
 
-func (c *graniteClient) NodeHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(HealthResponse)
-	err := c.cc.Invoke(ctx, Granite_NodeHealth_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // GraniteServer is the server API for Granite service.
 // All implementations must embed UnimplementedGraniteServer
 // for forward compatibility.
@@ -135,9 +135,9 @@ type GraniteServer interface {
 	PutChunk(grpc.ClientStreamingServer[PutChunkRequest, PutChunkResponse]) error
 	GetChunk(*GetChunkRequest, grpc.ServerStreamingServer[GetChunkResponse]) error
 	DeleteChunk(context.Context, *DeleteChunkRequest) (*DeleteChunkResponse, error)
-	StatChunk(context.Context, *StatChunkRequest) (*ChunkStatResponse, error)
-	ScrubVolume(*ScrubRequest, grpc.ServerStreamingServer[ScrubEvent]) error
+	ChunkStat(context.Context, *ChunkStatRequest) (*ChunkStatResponse, error)
 	NodeHealth(context.Context, *HealthRequest) (*HealthResponse, error)
+	ScrubVolume(*ScrubRequest, grpc.ServerStreamingServer[ScrubEvent]) error
 	mustEmbedUnimplementedGraniteServer()
 }
 
@@ -157,14 +157,14 @@ func (UnimplementedGraniteServer) GetChunk(*GetChunkRequest, grpc.ServerStreamin
 func (UnimplementedGraniteServer) DeleteChunk(context.Context, *DeleteChunkRequest) (*DeleteChunkResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteChunk not implemented")
 }
-func (UnimplementedGraniteServer) StatChunk(context.Context, *StatChunkRequest) (*ChunkStatResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method StatChunk not implemented")
-}
-func (UnimplementedGraniteServer) ScrubVolume(*ScrubRequest, grpc.ServerStreamingServer[ScrubEvent]) error {
-	return status.Error(codes.Unimplemented, "method ScrubVolume not implemented")
+func (UnimplementedGraniteServer) ChunkStat(context.Context, *ChunkStatRequest) (*ChunkStatResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ChunkStat not implemented")
 }
 func (UnimplementedGraniteServer) NodeHealth(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method NodeHealth not implemented")
+}
+func (UnimplementedGraniteServer) ScrubVolume(*ScrubRequest, grpc.ServerStreamingServer[ScrubEvent]) error {
+	return status.Error(codes.Unimplemented, "method ScrubVolume not implemented")
 }
 func (UnimplementedGraniteServer) mustEmbedUnimplementedGraniteServer() {}
 func (UnimplementedGraniteServer) testEmbeddedByValue()                 {}
@@ -223,34 +223,23 @@ func _Granite_DeleteChunk_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Granite_StatChunk_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(StatChunkRequest)
+func _Granite_ChunkStat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ChunkStatRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(GraniteServer).StatChunk(ctx, in)
+		return srv.(GraniteServer).ChunkStat(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Granite_StatChunk_FullMethodName,
+		FullMethod: Granite_ChunkStat_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(GraniteServer).StatChunk(ctx, req.(*StatChunkRequest))
+		return srv.(GraniteServer).ChunkStat(ctx, req.(*ChunkStatRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
-
-func _Granite_ScrubVolume_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(ScrubRequest)
-	if err := stream.RecvMsg(m); err != nil {
-		return err
-	}
-	return srv.(GraniteServer).ScrubVolume(m, &grpc.GenericServerStream[ScrubRequest, ScrubEvent]{ServerStream: stream})
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Granite_ScrubVolumeServer = grpc.ServerStreamingServer[ScrubEvent]
 
 func _Granite_NodeHealth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HealthRequest)
@@ -270,6 +259,17 @@ func _Granite_NodeHealth_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Granite_ScrubVolume_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ScrubRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(GraniteServer).ScrubVolume(m, &grpc.GenericServerStream[ScrubRequest, ScrubEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Granite_ScrubVolumeServer = grpc.ServerStreamingServer[ScrubEvent]
+
 // Granite_ServiceDesc is the grpc.ServiceDesc for Granite service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -282,8 +282,8 @@ var Granite_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Granite_DeleteChunk_Handler,
 		},
 		{
-			MethodName: "StatChunk",
-			Handler:    _Granite_StatChunk_Handler,
+			MethodName: "ChunkStat",
+			Handler:    _Granite_ChunkStat_Handler,
 		},
 		{
 			MethodName: "NodeHealth",

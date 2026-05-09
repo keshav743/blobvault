@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type Handler struct {
@@ -152,9 +155,11 @@ func (h *Handler) GetChunk(req *genproto.GetChunkRequest, stream grpc.ServerStre
 	err = stream.Send(&genproto.GetChunkResponse{
 		Data: &genproto.GetChunkResponse_Meta{
 			Meta: &genproto.GetChunkMeta{
-				ChunkId:   chunkMeta.ChunkID,
-				SizeBytes: chunkMeta.SizeBytes,
-				Checksum:  chunkMeta.ChecksumCRC,
+				ChunkId:    chunkMeta.ChunkID,
+				SizeBytes:  chunkMeta.SizeBytes,
+				Checksum:   chunkMeta.ChecksumCRC,
+				ChunkIndex: int32(chunkMeta.ChunkIndex),
+				BlobId:     chunkMeta.BlobID,
 			},
 		},
 	})
@@ -192,6 +197,74 @@ func (h *Handler) GetChunk(req *genproto.GetChunkRequest, stream grpc.ServerStre
 	}
 
 	return nil
+}
+
+func (h *Handler) DeleteChunk(ctx context.Context, req *genproto.DeleteChunkRequest) (*genproto.DeleteChunkResponse, error) {
+	if req.GetChunkId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "chunk_id is required")
+	}
+
+	// Check existence first
+	meta, err := h.chunkstore.Get(ctx, req.GetChunkId())
+	if err != nil {
+		if errors.Is(err, chunkstore.ErrNotFound) {
+			return nil, status.Error(codes.NotFound, "chunk not found")
+		}
+		return nil, status.Errorf(codes.Internal, "get chunk metadata: %v", err)
+	}
+
+	filePath, err := chunkPath(h.cfg.DataDir, req.GetChunkId(), types.DefaultVolumeName)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "failed to local chunk: %v", err)
+	}
+
+	err = os.Remove(filePath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Errorf(codes.Internal, "failed to delete chunk file: %v", err)
+	}
+
+	if err := h.chunkstore.Delete(ctx, req.GetChunkId()); err != nil {
+		if errors.Is(err, chunkstore.ErrNotFound) {
+			log.Println("meta info not found, chunk already deleted")
+		} else {
+			return nil, status.Errorf(codes.Internal, "failed to delete meta info: %v", err)
+		}
+	}
+
+	return &genproto.DeleteChunkResponse{
+		ChunkId: req.GetChunkId(),
+		Size:    meta.SizeBytes,
+	}, nil
+}
+
+func (h *Handler) ChunkStat(ctx context.Context, req *genproto.ChunkStatRequest) (*genproto.ChunkStatResponse, error) {
+	if req.GetChunkId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "chunk_id is required")
+	}
+
+	meta, err := h.chunkstore.Get(ctx, req.GetChunkId())
+	if err != nil {
+		if errors.Is(err, chunkstore.ErrNotFound) {
+			return nil, status.Error(codes.NotFound, "chunk not found")
+		}
+		return nil, status.Errorf(codes.Internal, "get chunk metadata: %v", err)
+	}
+
+	return &genproto.ChunkStatResponse{
+		Meta: &genproto.GetChunkMeta{
+			ChunkId:    req.GetChunkId(),
+			Checksum:   meta.ChecksumCRC,
+			SizeBytes:  meta.SizeBytes,
+			BlobId:     meta.BlobID,
+			ChunkIndex: int32(meta.ChunkIndex),
+			Status:     (*string)(&meta.Status),
+			CreatedAt:  timestamppb.New(meta.CreatedAt),
+		},
+	}, nil
+}
+
+func (h *Handler) NodeHealth(ctx context.Context, _ *genproto.HealthRequest) (*genproto.HealthResponse, error) {
+	return nil, nil
 }
 
 func chunkPath(dataDir, chunkID, volume string) (string, error) {
