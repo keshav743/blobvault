@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/blobvault/genproto"
 	"github.com/blobvault/granite/config"
 	_ "modernc.org/sqlite" // Blank import registers the driver
 )
@@ -49,7 +50,7 @@ func (s *SQLiteStore) Put(ctx context.Context, meta ChunkMeta) error {
 		meta.ChunkIndex,
 		meta.SizeBytes,
 		meta.ChecksumCRC,
-		meta.Status,
+		meta.Status.String(),
 		meta.CreatedAt.UTC().Unix(),
 	)
 	if err != nil {
@@ -77,14 +78,18 @@ func (s *SQLiteStore) Get(ctx context.Context, chunkID string) (*ChunkMeta, erro
 		&status,
 		&createdAt,
 	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, fmt.Errorf("scan chunk: %w", err)
 	}
 
-	m.Status = Status(status)
+	convertedStatus, ok := genproto.ChunkStatus_value[status]
+	if !ok {
+		return nil, fmt.Errorf("unknown chunk status %q", status)
+	}
+	m.Status = genproto.ChunkStatus(convertedStatus)
 	m.CreatedAt = time.Unix(createdAt, 0).UTC()
 	return &m, nil
 }
@@ -104,6 +109,32 @@ func (s *SQLiteStore) Delete(ctx context.Context, chunkID string) error {
 	return nil
 }
 
+func (s *SQLiteStore) Stats(ctx context.Context) (Stats, error) {
+	stats := Stats{}
+	row := s.db.QueryRowContext(ctx, `SELECT
+		COUNT(*) FILTER (WHERE status = 'healthy') AS healthy_chunks,
+		COUNT(*) FILTER (WHERE status = 'corrupt') AS corrupt_chunks,
+		COUNT(*) FILTER (WHERE status = 'pending_delete') AS pending_delete,
+		COALESCE(SUM(size_bytes) FILTER (WHERE status = 'healthy'), 0) AS used_bytes,
+		COALESCE(SUM(size_bytes) FILTER (WHERE status = 'corrupt'), 0) AS corrupt_bytes,
+		COALESCE(SUM(size_bytes) FILTER (WHERE status = 'pending_delete'), 0) AS reclaimable_bytes
+	FROM chunks`)
+
+	err := row.Scan(
+		&stats.HealthyChunks,
+		&stats.CorruptChunks,
+		&stats.PendingDelete,
+		&stats.UsedBytes,
+		&stats.CorruptBytes,
+		&stats.ReclaimableBytes,
+	)
+	if err != nil {
+		return stats, fmt.Errorf("chunk stats: %w", err)
+	}
+
+	return stats, nil
+}
+
 func (s *SQLiteStore) Close() error {
 	return s.db.Close()
 }
@@ -116,7 +147,7 @@ func (s *SQLiteStore) migrate() error {
 			chunk_index  INTEGER NOT NULL,
 			size_bytes   INTEGER NOT NULL,
 			checksum_crc INTEGER NOT NULL,
-			status       TEXT    NOT NULL DEFAULT 'healthy',
+			status       TEXT    NOT NULL DEFAULT 'CHUNK_STATUS_HEALTHY',
 			created_at   INTEGER NOT NULL
 		);
 

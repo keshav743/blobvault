@@ -4,11 +4,18 @@ option go_package = "./genproto";
 
 import "google/protobuf/timestamp.proto";
 
+enum ChunkStatus {
+  CHUNK_STATUS_UNSPECIFIED = 0; // zero value required
+  CHUNK_STATUS_HEALTHY = 1; // chunk is healthy
+  CHUNK_STATUS_CORRUPT = 2; // chunk is corrupt / mismatch with expected checksum
+  CHUNK_STATUS_PENDING_DELETE = 3; // chunk waiting to be deleted
+}
+
 enum NodeStatus {
-  NODE_STATUS_UNSPECIFIED = 0;  // zero value required
-  NODE_STATUS_HEALTHY     = 1;  // node is up and healthy
-  NODE_STATUS_DEGRADED    = 2;  // node is up but something is wrong (high corruption rate, low disk)
-  NODE_STATUS_UNHEALTHY   = 3;  // node is up but should not receive traffic
+  NODE_STATUS_UNSPECIFIED = 0; // zero value required
+  NODE_STATUS_HEALTHY = 1; // node is up and healthy
+  NODE_STATUS_DEGRADED = 2; // node is up but something is wrong (high corruption rate) -> will trigger repair
+  NODE_STATUS_UNHEALTHY = 3; // node is up but should not receive traffic (running low on disk) -> add more nodes to cluster
 }
 
 service Granite {
@@ -26,7 +33,7 @@ message PutChunkRequest {
   // without worrying about meta or subsequent messages
   oneof data {
     PutChunkMeta meta  = 1;
-    bytes        chunk = 2;
+    bytes chunk = 2;
   }
 }
 
@@ -52,9 +59,11 @@ message PutChunkResponse {
 }
 
 message GetChunkResponse {
+  // oneof here means that the very first message that's being sent is the meta info
+  // everything that follows are data bytes of the file
   oneof data {
     GetChunkMeta meta  = 1;
-    bytes        chunk = 2;
+    bytes chunk = 2;
   }
 }
 
@@ -73,17 +82,22 @@ message HealthResponse {
   string region = 3;
   NodeStatus status = 4;
   int64 uptime_seconds = 5;
-  int64 used_bytes = 6;
-  int64 total_chunks = 7; 
+  int64 healthy_chunks = 6;
+  int64 corrupt_chunks = 7;
+  int64 pending_delete = 8;
+  int64 used_bytes = 9; // healthy chunks
+  int64 corrupt_bytes = 10; // reclaimable after repair
+  int64 reclaimable_bytes = 11; // pending delete chunks
 }
+
 
 message ScrubEvent {}
 
 message PutChunkMeta {
   string chunk_id    = 1;
   string blob_id     = 2;
-  int32  chunk_index = 3;
-  int64  size_bytes  = 4;
+  int32 chunk_index = 3;
+  int64 size_bytes  = 4;
 }
 
 message GetChunkMeta {
@@ -92,6 +106,6 @@ message GetChunkMeta {
   int32 chunk_index = 3;
   int64 size_bytes = 4;
   uint32 checksum = 5;
-  optional string status = 6;
+  optional ChunkStatus status = 6;
   optional google.protobuf.Timestamp created_at = 7;
 }

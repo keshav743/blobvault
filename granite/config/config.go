@@ -14,11 +14,14 @@ import (
 )
 
 type Config struct {
-	NodeID   string
-	Zone     string
-	Region   string
-	DataDir  string
-	GRPCPort string
+	NodeID                string
+	Zone                  string
+	Region                string
+	DataDir               string
+	GRPCPort              string
+	CorruptChunkThreshold int64
+	DiskUsagePctLimit     float64
+	RunningSince          time.Time
 }
 
 func Load() (Config, error) {
@@ -33,11 +36,14 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		NodeID:   meta.NodeID,
-		Zone:     infraZone,
-		Region:   infraRegion,
-		DataDir:  dataDir,
-		GRPCPort: grpcPort,
+		NodeID:                meta.NodeID,
+		Zone:                  infraZone,
+		Region:                infraRegion,
+		DataDir:               dataDir,
+		GRPCPort:              grpcPort,
+		CorruptChunkThreshold: 0,
+		DiskUsagePctLimit:     95,
+		RunningSince:          time.Now(),
 	}
 
 	log.Printf("Config: %+v", cfg)

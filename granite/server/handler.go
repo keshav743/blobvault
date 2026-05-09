@@ -16,6 +16,7 @@ import (
 	"github.com/blobvault/granite/internal/checksum"
 	"github.com/blobvault/granite/internal/chunkstore"
 	"github.com/blobvault/granite/types"
+	"github.com/shirou/gopsutil/v4/disk"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -109,7 +110,7 @@ func (h *Handler) PutChunk(stream genproto.Granite_PutChunkServer) error {
 		ChunkIndex:  int(meta.GetChunkIndex()),
 		ChecksumCRC: checksum,
 		SizeBytes:   totalBytes,
-		Status:      chunkstore.StatusHealthy,
+		Status:      genproto.ChunkStatus_CHUNK_STATUS_HEALTHY,
 		CreatedAt:   createdAt,
 	})
 	if err != nil {
@@ -160,6 +161,7 @@ func (h *Handler) GetChunk(req *genproto.GetChunkRequest, stream grpc.ServerStre
 				Checksum:   chunkMeta.ChecksumCRC,
 				ChunkIndex: int32(chunkMeta.ChunkIndex),
 				BlobId:     chunkMeta.BlobID,
+				Status:     chunkMeta.Status.Enum(),
 			},
 		},
 	})
@@ -257,14 +259,43 @@ func (h *Handler) ChunkStat(ctx context.Context, req *genproto.ChunkStatRequest)
 			SizeBytes:  meta.SizeBytes,
 			BlobId:     meta.BlobID,
 			ChunkIndex: int32(meta.ChunkIndex),
-			Status:     (*string)(&meta.Status),
+			Status:     meta.Status.Enum(),
 			CreatedAt:  timestamppb.New(meta.CreatedAt),
 		},
 	}, nil
 }
 
 func (h *Handler) NodeHealth(ctx context.Context, _ *genproto.HealthRequest) (*genproto.HealthResponse, error) {
-	return nil, nil
+	stats, err := h.chunkstore.Stats(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to fetch stats from chunkstore: %v", err)
+	}
+
+	usage, err := disk.Usage(h.cfg.DataDir)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to get disk usage: %v", err)
+	}
+
+	nodeHealthStatus := genproto.NodeStatus_NODE_STATUS_HEALTHY
+	if usage.UsedPercent >= h.cfg.DiskUsagePctLimit {
+		nodeHealthStatus = genproto.NodeStatus_NODE_STATUS_UNHEALTHY
+	} else if stats.CorruptChunks > h.cfg.CorruptChunkThreshold {
+		nodeHealthStatus = genproto.NodeStatus_NODE_STATUS_DEGRADED
+	}
+
+	return &genproto.HealthResponse{
+		NodeId:           h.cfg.NodeID,
+		Region:           h.cfg.Region,
+		Zone:             h.cfg.Zone,
+		HealthyChunks:    stats.HealthyChunks,
+		CorruptChunks:    stats.CorruptChunks,
+		PendingDelete:    stats.PendingDelete,
+		UsedBytes:        stats.UsedBytes,
+		ReclaimableBytes: stats.ReclaimableBytes,
+		CorruptBytes:     stats.CorruptBytes,
+		Status:           nodeHealthStatus,
+		UptimeSeconds:    int64(time.Since(h.cfg.RunningSince)),
+	}, nil
 }
 
 func chunkPath(dataDir, chunkID, volume string) (string, error) {
