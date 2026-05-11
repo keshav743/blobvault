@@ -1,0 +1,19 @@
+FROM golang:1.25-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+COPY ./genproto ./genproto
+COPY ./vaultgate ./vaultgate
+RUN mkdir -p /out && go build -o /out/vaultgate ./vaultgate/cmd
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y curl wget procps && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /out/vaultgate /usr/local/bin/vaultgate
+
+# Each blob will be broken down into smaller 64MB chunks
+ENV PER_CHUNK_SIZE_BYTES=67108864
+ENV GRANITE_ADDR=127.0.0.1:7001
+ENV HTTP_PORT=8001
+
+EXPOSE 8001
+ENTRYPOINT ["vaultgate"]
