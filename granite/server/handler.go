@@ -13,9 +13,9 @@ import (
 
 	"github.com/blobvault/genproto"
 	"github.com/blobvault/granite/config"
-	"github.com/blobvault/granite/internal/checksum"
 	"github.com/blobvault/granite/internal/chunkstore"
 	"github.com/blobvault/granite/types"
+	"github.com/blobvault/internal/checksum"
 	"github.com/shirou/gopsutil/v4/disk"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

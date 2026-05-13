@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 
 	"github.com/blobvault/granite/config"
-	"github.com/blobvault/granite/internal/checksum"
 	"github.com/blobvault/granite/internal/chunkstore"
 	"github.com/blobvault/granite/server"
 	"github.com/blobvault/granite/types"
+	"github.com/blobvault/internal/checksum"
 	"go.uber.org/fx"
 )
 

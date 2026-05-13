@@ -5,6 +5,7 @@ import (
 	"hash/crc32"
 )
 
+// TODO: Move it outside to common folder, so that vault gate can also use the same impl.
 type StreamingChecksum interface {
 	Hasher() hash.Hash32
 }
