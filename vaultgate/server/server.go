@@ -21,10 +21,15 @@ func NewHTTPServer(lifecycle fx.Lifecycle, logger *zap.Logger, cfg config.Config
 	router.Use(LoggingInterceptor(logger))
 
 	// Register routes here
-	router.Put("/{bucket}/{key}", handler.HandlePut)
-	router.Get("/{bucket}/{key}", handler.HandleGet)
-	router.Delete("/{bucket}/{key}", handler.HandleDelete)
-	router.Head("/{bucket}/{key}", handler.HandleHead)
+	router.Put("/{bucket}/*", handler.HandlePut)
+	router.Get("/{bucket}/*", handler.HandleGet)
+	router.Delete("/{bucket}/*", handler.HandleDelete)
+	router.Head("/{bucket}/*", handler.HandleHead)
+
+	router.Get("/{bucket}", handler.HandleListBucket)
+	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
 
 	return &http.Server{
 		Addr:         fmt.Sprintf(":%d", cfg.HTTPPort),

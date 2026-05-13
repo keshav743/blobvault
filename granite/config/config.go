@@ -19,6 +19,7 @@ type Config struct {
 	Region                string
 	DataDir               string
 	GRPCPort              string
+	PerChunkSizeInBytes   int64
 	CorruptChunkThreshold int64
 	DiskUsagePctLimit     float64
 	RunningSince          time.Time
@@ -41,6 +42,7 @@ func Load() (Config, error) {
 		Region:                infraRegion,
 		DataDir:               dataDir,
 		GRPCPort:              grpcPort,
+		PerChunkSizeInBytes:   64 * 1024 * 1024, // 64 MiB
 		CorruptChunkThreshold: 0,
 		DiskUsagePctLimit:     95,
 		RunningSince:          time.Now(),
