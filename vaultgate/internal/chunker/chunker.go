@@ -10,16 +10,6 @@ import (
 	"github.com/blobvault/granite/config"
 )
 
-type Chunk struct {
-	ID    string
-	Index int64
-	Data  []byte
-}
-
-type Chunker struct {
-	chunkSize int64 // per chunk size
-}
-
 func NewChunker(cfg config.Config) *Chunker {
 	return &Chunker{
 		chunkSize: cfg.PerChunkSizeInBytes,
@@ -69,7 +59,7 @@ func (c *Chunker) Stream(ctx context.Context, r io.Reader, bucket, key, versionI
 				return // clean finish
 			}
 			if err != nil {
-				resultCh <- result{err: fmt.Errorf("read chunk %d: %w", index, err)
+				resultCh <- result{err: fmt.Errorf("read chunk %d: %w", index, err)}
 				return
 			}
 		}
