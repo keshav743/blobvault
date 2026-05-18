@@ -1,8 +1,12 @@
 package manifest
 
 import (
-	"fmt"
+	"errors"
 	"sync"
+)
+
+var (
+	ManifestNotFoundError = errors.New("object manifest not found")
 )
 
 // Temp impl till: Obsidian is in place (claude's idea of building in phases lol)
@@ -28,7 +32,7 @@ func (m *Manifest) Get(bucket, key string) ([]string, error) {
 	defer m.mu.RUnlock()
 	chunks, ok := m.entries[manifestKey(bucket, key)]
 	if !ok {
-		return nil, fmt.Errorf("object not found: %s/%s", bucket, key)
+		return nil, ManifestNotFoundError
 	}
 	return chunks, nil
 }
@@ -38,7 +42,7 @@ func (m *Manifest) Delete(bucket, key string) error {
 	defer m.mu.Unlock()
 	k := manifestKey(bucket, key)
 	if _, ok := m.entries[k]; !ok {
-		return fmt.Errorf("object not found: %s/%s", bucket, key)
+		return ManifestNotFoundError
 	}
 	delete(m.entries, k)
 	return nil
