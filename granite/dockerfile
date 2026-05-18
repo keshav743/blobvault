@@ -3,6 +3,7 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY ./genproto ./genproto
+COPY ./internal ./internal
 COPY ./granite ./granite
 RUN mkdir -p /out && go build -o /out/granite ./granite/cmd
 
@@ -10,11 +11,11 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y sqlite3 curl wget procps && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /out/granite /usr/local/bin/granite
 
-ENV INFRA_ZONE=zone1
-ENV INFRA_REGION=region1
+ENV INFRA_ZONE=ind-blr-1a
+ENV INFRA_REGION=ind-blr
 ENV DATA_DIR=/granite-data
-ENV GRPC_PORT=7001
+ENV GRPC_PORT=50051
 
 RUN mkdir -p /granite-data
-EXPOSE 7001
+EXPOSE 50051
 ENTRYPOINT ["granite"]

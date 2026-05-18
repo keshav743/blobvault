@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/blobvault/granite/config"
+	"github.com/blobvault/vaultgate/config"
 )
 
 func NewChunker(cfg config.Config) *Chunker {
 	return &Chunker{
-		chunkSize: cfg.PerChunkSizeInBytes,
+		chunkSize: cfg.PerChunkSizeBytes,
 	}
 }
 

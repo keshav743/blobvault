@@ -1,0 +1,23 @@
+services:
+  vault-gate:
+    build:
+      context: .
+      dockerfile: vaultgate/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      HTTP_PORT: 8001
+      GRANITE_ADDR: granite-1:50051
+      PER_CHUNK_SIZE_BYTES: 67108864  # 64MB
+    depends_on:
+      - granite-1
+
+  granite-1:
+    build:
+      context: .
+      dockerfile: granite/Dockerfile
+    environment:
+      GRPC_PORT: 50051
+      DATA_DIR: /granite-data
+      REGION: ind-blr
+      ZONE: ind-blr-1a

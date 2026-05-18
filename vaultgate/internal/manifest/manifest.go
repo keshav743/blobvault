@@ -9,32 +9,40 @@ var (
 	ManifestNotFoundError = errors.New("object manifest not found")
 )
 
+type ManifestEntry struct {
+	ChunkIDs []string
+	ETag     string
+}
+
 // Temp impl till: Obsidian is in place (claude's idea of building in phases lol)
 type Manifest struct {
 	mu      sync.RWMutex
-	entries map[string][]string // "bucket/key" → []chunkID
+	entries map[string]ManifestEntry // "bucket/key" → ManifestEntry
 }
 
 func NewManifest() *Manifest {
 	return &Manifest{
-		entries: make(map[string][]string),
+		entries: make(map[string]ManifestEntry),
 	}
 }
 
-func (m *Manifest) Put(bucket, key string, chunkIDs []string) {
+func (m *Manifest) Put(bucket, key string, chunkIDs []string, etag string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries[manifestKey(bucket, key)] = chunkIDs
+	m.entries[manifestKey(bucket, key)] = ManifestEntry{
+		ChunkIDs: chunkIDs,
+		ETag:     etag,
+	}
 }
 
-func (m *Manifest) Get(bucket, key string) ([]string, error) {
+func (m *Manifest) Get(bucket, key string) (ManifestEntry, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	chunks, ok := m.entries[manifestKey(bucket, key)]
+	entry, ok := m.entries[manifestKey(bucket, key)]
 	if !ok {
-		return nil, ManifestNotFoundError
+		return ManifestEntry{}, ManifestNotFoundError
 	}
-	return chunks, nil
+	return entry, nil
 }
 
 func (m *Manifest) Delete(bucket, key string) error {
