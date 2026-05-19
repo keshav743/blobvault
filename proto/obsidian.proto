@@ -1,0 +1,94 @@
+syntax = "proto3";
+package obsidian;
+option go_package = "./genproto";
+
+service Obsidian {
+  // PutObject — called by Vault-Gate before uploading chunks. Obsidian creates the object + version record, returns placement plan  
+  rpc PutObject(PutObjectRequest) returns (PutObjectResponse);
+  // GetChunkPlacement is called per chunk and it returns the list of granite nodes that should hold the chunk.
+  rpc GetChunkPlacement(GetChunkPlacementRequest) returns (GetChunkPlacementResponse);
+  // CommitObject — called after all chunks written + quorum met
+  rpc CommitObject(CommitObjectRequest) returns (CommitObjectResponse);
+  // GetChunkManifest — called by Vault-Gate on GET
+  rpc GetChunkManifest(GetChunkManifestRequest) returns (GetChunkManifestResponse);
+  // DeleteObject — called by Vault-Gate on DELETE:
+  rpc DeleteObject(DeleteObjectRequest) returns (DeleteObjectResponse);
+}
+
+// From vault gate before it starts to stream the data
+message PutObjectRequest {
+  string bucket = 1;
+  string key = 2;
+  string version_id = 3;
+  string content_type = 4;
+}
+
+message PutObjectResponse {
+  string version_id = 1;
+}
+
+// As soon as a we break each chunk, we call obsidian to placement information for that chunk
+// Will be called multiple times per blob (equal to number of chunks)
+message GetChunkPlacementRequest {
+  string version_id = 1;
+  int32 chunk_index = 2;
+  int64 chunk_size = 3;
+}
+
+message GetChunkPlacementResponse {
+  string chunk_id = 1;
+  repeated string node_addrs = 2; // granite addresses to write to
+}
+
+message CommitObjectRequest {
+  string version_id = 1;
+  string etag = 2;
+  int64 size_bytes = 3;
+  repeated ChunkManifestEntry chunks = 4;
+}
+
+message CommitObjectResponse {
+  string version_id = 1;
+}
+
+message GetChunkManifestRequest {
+  string bucket = 1;
+  string key = 2;
+}
+
+// Each version has a specific etag and latest version will be provided always
+// ETag can be used to understand if the blob has changed recently (from claude)
+message GetChunkManifestResponse {
+  string version_id = 1;
+  string etag = 2;
+  int64 size_bytes = 3;
+  repeated ChunkManifestEntry chunks = 4;
+}
+
+message DeleteObjectRequest {
+  string bucket = 1;
+  string key = 2;
+}
+
+message DeleteObjectResponse {
+  string version_id = 1;
+  repeated string chunk_ids = 2;
+}
+
+// Used when commiting the blob after we have successfully wrote it to a quorom of nodes
+// Also returned when a blob is requested as we need to find the nodes where the data is present 
+message ChunkManifestEntry {
+  int32 chunk_index = 1;
+  string chunk_id = 2;
+  int64 size_bytes = 3;
+  uint32 checksum_crc = 4;
+  repeated string node_ids = 5;
+}
+
+// On PutObject, response from obisidian consists of the placement info of each chunk
+// of the entire blob.
+message ChunkPlacement {
+  int32 chunk_index = 1;
+  string chunk_id = 2;
+  repeated string node_addrs = 3; // ["granite-1:50051", "granite-2:50051"]
+}
