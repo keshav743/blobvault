@@ -7,11 +7,12 @@ import (
 )
 
 type Config struct {
-	GRPCPort      int64
-	Region        string
-	ClusterID     string
-	PostgresDSN   string
-	EtcdEndpoints []string // ETCD_ENDPOINTS comma separated
+	GRPCPort               int64
+	Region                 string
+	ClusterID              string
+	PostgresDSN            string
+	VNodesPerGraniteServer int
+	EtcdEndpoints          []string // ETCD_ENDPOINTS comma separated
 }
 
 func Load() (Config, error) {
@@ -41,10 +42,11 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		GRPCPort:      grpcPort,
-		Region:        region,
-		ClusterID:     clusterID,
-		PostgresDSN:   postgresDSN,
-		EtcdEndpoints: etcdEndpoints,
+		GRPCPort:               grpcPort,
+		Region:                 region,
+		ClusterID:              clusterID,
+		PostgresDSN:            postgresDSN,
+		VNodesPerGraniteServer: 150,
+		EtcdEndpoints:          etcdEndpoints,
 	}, nil
 }
