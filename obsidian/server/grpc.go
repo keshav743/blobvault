@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
-func NewGRPCServer(lifecycle fx.Lifecycle, logger *zap.Logger, handler *Handler) *grpc.Server {
+func NewGRPCServer(logger *zap.Logger, handler *Handler) *grpc.Server {
 	srv := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(loggingInterceptor(logger)),
 	)
@@ -29,7 +29,7 @@ func RegisterLifecycle(lifecycle fx.Lifecycle, srv *grpc.Server, cfg config.Conf
 	var err error
 	lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
-			listener, err = net.Listen("tcp", fmt.Sprintf(":%s", cfg.GRPCPort))
+			listener, err = net.Listen("tcp", fmt.Sprintf(":%d", cfg.GRPCPort))
 			if err != nil {
 				return err
 			}

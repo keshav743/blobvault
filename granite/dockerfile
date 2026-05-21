@@ -15,6 +15,7 @@ ENV INFRA_ZONE=ind-blr-1a
 ENV INFRA_REGION=ind-blr
 ENV DATA_DIR=/granite-data
 ENV GRPC_PORT=50051
+ENV CLUSTER_ID=cluster-01
 
 RUN mkdir -p /granite-data
 EXPOSE 50051

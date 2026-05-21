@@ -1,4 +1,4 @@
-package etcd
+package topostore
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/blobvault/internal/types"
 	"github.com/blobvault/obsidian/config"
+	"github.com/blobvault/obsidian/internal/chunkplacement"
 	"github.com/blobvault/obsidian/internal/noderegistry"
 	"go.etcd.io/etcd/api/v3/mvccpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -16,20 +17,22 @@ import (
 )
 
 type Watcher struct {
-	etcd         *clientv3.Client
-	region       string
-	clusterID    string
-	nodeRegistry *noderegistry.Registry
-	logger       *zap.Logger
+	etcd              *clientv3.Client
+	region            string
+	clusterID         string
+	nodeRegistry      *noderegistry.Registry
+	logger            *zap.Logger
+	placementProvider *chunkplacement.ChunkPlacement
 }
 
-func NewWatcher(cfg config.Config, client *clientv3.Client, logger *zap.Logger, nodeRegistry *noderegistry.Registry) *Watcher {
+func NewWatcher(cfg config.Config, client *clientv3.Client, logger *zap.Logger, nodeRegistry *noderegistry.Registry, placementProvider *chunkplacement.ChunkPlacement) *Watcher {
 	return &Watcher{
-		etcd:         client,
-		region:       cfg.Region,
-		clusterID:    cfg.ClusterID,
-		nodeRegistry: nodeRegistry,
-		logger:       logger,
+		etcd:              client,
+		region:            cfg.Region,
+		clusterID:         cfg.ClusterID,
+		nodeRegistry:      nodeRegistry,
+		logger:            logger,
+		placementProvider: placementProvider,
 	}
 }
 
@@ -83,13 +86,13 @@ func (w *Watcher) onNodeUpdated(kv *mvccpb.KeyValue) {
 	}
 
 	w.nodeRegistry.Add(node)
-	// w.ring.AddNode(node)
+	w.placementProvider.AddNode(node)
 	w.logger.Info("node updated in ring", zap.String("node_id", node.ID), zap.String("zone", node.Zone), zap.String("addr", node.Addr))
 }
 
 func (w *Watcher) onNodeLeft(key string) {
 	nodeID := path.Base(key)
-	// w.ring.RemoveNode(nodeID)
+	w.placementProvider.RemoveNode(nodeID)
 	w.nodeRegistry.Remove(nodeID)
 	w.logger.Info("node removed from ring", zap.String("node_id", nodeID))
 }

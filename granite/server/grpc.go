@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
-func NewGRPCServer(lifecycle fx.Lifecycle, handler *Handler) *grpc.Server {
+func NewGRPCServer(handler *Handler) *grpc.Server {
 	srv := grpc.NewServer()
 	genproto.RegisterGraniteServer(srv, handler)
 	reflection.Register(srv)

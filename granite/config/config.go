@@ -10,14 +10,18 @@ import (
 	"time"
 
 	"github.com/blobvault/granite/types"
+	"github.com/blobvault/internal/utils"
 	"github.com/google/uuid"
 )
 
 type Config struct {
+	ClusterID             string
 	NodeID                string
 	Zone                  string
 	Region                string
 	DataDir               string
+	Hostname              string
+	EtcdEndpoints         []string // ETCD_ENDPOINTS comma separated
 	GRPCPort              string
 	CorruptChunkThreshold int64
 	DiskUsagePctLimit     float64
@@ -25,7 +29,7 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	dataDir, infraZone, infraRegion, grpcPort, err := loadEnv()
+	dataDir, infraZone, infraRegion, grpcPort, clusterID, err := loadEnv()
 	if err != nil {
 		return Config{}, err
 	}
@@ -35,11 +39,24 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	etcdEndpoints, err := utils.RequireStringSliceEnv("ETCD_ENDPOINTS", ",")
+	if err != nil || len(etcdEndpoints) == 0 {
+		return Config{}, fmt.Errorf("can't find etcd addresses")
+	}
+
+	hostname, err := utils.RequireEnv("HOSTNAME")
+	if err != nil {
+		return Config{}, fmt.Errorf("HOSTNAME required")
+	}
+
 	cfg := Config{
+		ClusterID:             clusterID,
 		NodeID:                meta.NodeID,
 		Zone:                  infraZone,
 		Region:                infraRegion,
 		DataDir:               dataDir,
+		Hostname:              hostname,
+		EtcdEndpoints:         etcdEndpoints,
 		GRPCPort:              grpcPort,
 		CorruptChunkThreshold: 0,
 		DiskUsagePctLimit:     95,
@@ -81,7 +98,7 @@ func LoadOrCreateNodeMeta(dataDir string) (types.NodeMeta, error) {
 	return meta, nil
 }
 
-func loadEnv() (dataDir, infraZone, infraRegion, grpcPort string, err error) {
+func loadEnv() (dataDir, infraZone, infraRegion, grpcPort, clusterID string, err error) {
 	var missing []string
 	getRequired := func(key string) string {
 		v := os.Getenv(key)
@@ -95,9 +112,10 @@ func loadEnv() (dataDir, infraZone, infraRegion, grpcPort string, err error) {
 	infraZone = getRequired("INFRA_ZONE")
 	infraRegion = getRequired("INFRA_REGION")
 	grpcPort = getRequired("GRPC_PORT")
+	clusterID = getRequired("CLUSTER_ID")
 
 	if len(missing) > 0 {
-		return "", "", "", "", fmt.Errorf("required env vars not set: %v", missing)
+		return "", "", "", "", "", fmt.Errorf("required env vars not set: %v", missing)
 	}
-	return dataDir, infraZone, infraRegion, grpcPort, nil
+	return dataDir, infraZone, infraRegion, grpcPort, clusterID, nil
 }
