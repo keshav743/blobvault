@@ -1,18 +1,39 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
+	"github.com/blobvault/internal/types"
 	"github.com/blobvault/obsidian/config"
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/lib/pq"
 	_ "github.com/lib/pq"
 	"go.uber.org/zap"
 )
 
-type Store interface{}
+var ErrNotFound = errors.New("not found")
+
+type Store interface {
+	CreateBucketIfNotExists(ctx context.Context, bucket types.Bucket) error
+	GetBucket(ctx context.Context, bucketName string) (*types.Bucket, error)
+
+	CreateObjectIfNotExists(ctx context.Context, object types.Object) error
+	GetObject(ctx context.Context, bucketID, key string) (*types.Object, error)
+	UpdateObjectLatestVersion(ctx context.Context, objectID, versionID string) error
+
+	CreateVersion(ctx context.Context, version types.Version) error
+	CommitVersion(ctx context.Context, versionID, etag string, sizeBytes int64) error
+	GetLatestVersion(ctx context.Context, objectID string) (*types.Version, error)
+
+	CreateChunkManifests(ctx context.Context, chunkManifests []types.ChunkManifest) error
+	GetChunkManifests(ctx context.Context, versionID string) ([]types.ChunkManifest, error)
+}
 
 type postgresImpl struct {
 	cfg    config.Config
@@ -47,6 +68,219 @@ func NewStore(cfg config.Config, logger *zap.Logger) (Store, error) {
 
 	logger.Info("postgres connected and migrations applied")
 	return store, nil
+}
+
+func (s *postgresImpl) CreateBucketIfNotExists(ctx context.Context, bucket types.Bucket) error {
+	_, err := s.db.ExecContext(ctx, `
+        INSERT INTO buckets (id, name, region, versioning, created_at)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (name) DO NOTHING
+    `, bucket.ID, bucket.Name, bucket.Region, false, time.Now())
+	return err
+}
+
+func (s *postgresImpl) GetBucket(ctx context.Context, bucketName string) (*types.Bucket, error) {
+	var bucket types.Bucket
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, name, region, versioning, created_at FROM buckets
+		WHERE name = $1
+	`, bucketName)
+
+	if err := row.Scan(
+		&bucket.ID,
+		&bucket.Name,
+		&bucket.Region,
+		&bucket.Versioning,
+		&bucket.CreatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get bucket: %w", err)
+	}
+
+	return &bucket, nil
+}
+
+func (s *postgresImpl) CreateObjectIfNotExists(ctx context.Context, object types.Object) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO objects (id, bucket_id, key, created_at)
+		VALUES ($1, $2, $3, NOW())
+		ON CONFLICT (bucket_id, key) DO NOTHING
+    `, object.ID, object.BucketID, object.Key)
+	return err
+}
+
+func (s *postgresImpl) GetObject(ctx context.Context, bucketID, key string) (*types.Object, error) {
+	var latestVersionID sql.NullString
+	var object types.Object
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, bucket_id, key, latest_version_id, created_at
+		FROM objects
+		WHERE bucket_id = $1 AND key = $2
+	`, bucketID, key)
+
+	if err := row.Scan(
+		&object.ID,
+		&object.BucketID,
+		&object.Key,
+		&latestVersionID,
+		&object.CreatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get object: %w", err)
+	}
+
+	// Can be null, if the object is just created and doesn't have any versions
+	if latestVersionID.Valid {
+		object.LatestVersionID = latestVersionID.String
+	}
+
+	return &object, nil
+}
+
+func (s *postgresImpl) UpdateObjectLatestVersion(ctx context.Context, objectID, versionID string) error {
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE objects
+		SET latest_version_id = $1
+		WHERE id = $2
+    `, versionID, objectID)
+	if err != nil {
+		return fmt.Errorf("update object latest version: %w", err)
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update object latest version rows affected: %w", err)
+	}
+	if rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *postgresImpl) CreateVersion(ctx context.Context, version types.Version) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO versions (id, object_id, bucket_id, size_bytes, content_type, etag, status, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+    `, version.ID, version.ObjectID, version.BucketID, version.SizeBytes, version.ContentType, version.ETag, version.Status)
+	return err
+}
+
+func (s *postgresImpl) CommitVersion(ctx context.Context, versionID, etag string, sizeBytes int64) error {
+	result, err := s.db.ExecContext(ctx, `
+        UPDATE versions
+        SET status = 'complete', etag = $1, size_bytes = $2
+        WHERE id = $3
+    `, etag, sizeBytes, versionID)
+	if err != nil {
+		return fmt.Errorf("commit version: %w", err)
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("commit version rows affected: %w", err)
+	}
+	if rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *postgresImpl) GetLatestVersion(ctx context.Context, objectID string) (*types.Version, error) {
+	var contentType, etag sql.NullString
+	var objVersion types.Version
+	row := s.db.QueryRowContext(ctx, `
+		SELECT v.id, v.object_id, v.bucket_id, v.size_bytes, v.content_type, v.etag, v.status, v.created_at
+		FROM versions v
+		JOIN objects o ON o.latest_version_id = v.id
+		WHERE o.id = $1
+	`, objectID)
+
+	if err := row.Scan(
+		&objVersion.ID,
+		&objVersion.ObjectID,
+		&objVersion.BucketID,
+		&objVersion.SizeBytes,
+		&contentType,
+		&etag,
+		&objVersion.Status,
+		&objVersion.CreatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get latest version of object: %w", err)
+	}
+
+	if contentType.Valid {
+		objVersion.ContentType = contentType.String
+	}
+	if etag.Valid {
+		objVersion.ETag = etag.String
+	}
+
+	return &objVersion, nil
+}
+
+func (s *postgresImpl) CreateChunkManifests(ctx context.Context, chunkManifests []types.ChunkManifest) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to create tx to upload chunk manifests: %w", err)
+	}
+
+	for _, chunk := range chunkManifests {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO chunk_manifests (id, version_id, bucket_id, chunk_index, chunk_id, size_bytes, checksum_crc, node_ids)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`, chunk.ID, chunk.VersionID, chunk.BucketID, chunk.ChunkIndex, chunk.ChunkID, chunk.SizeBytes, chunk.ChecksumCRC, pq.Array(chunk.NodeIDs))
+		if err != nil {
+			if err != nil {
+				tx.Rollback() // best effort, ignore rollback error
+				return fmt.Errorf("insert chunk manifest %d: %w", chunk.ChunkIndex, err)
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *postgresImpl) GetChunkManifests(ctx context.Context, versionID string) ([]types.ChunkManifest, error) {
+	rows, err := s.db.QueryContext(ctx, `
+        SELECT id, version_id, bucket_id, chunk_index, chunk_id, size_bytes, checksum_crc, node_ids
+        FROM chunk_manifests
+        WHERE version_id = $1
+        ORDER BY chunk_index ASC
+    `, versionID)
+	if err != nil {
+		return nil, fmt.Errorf("get chunk manifests: %w", err)
+	}
+
+	defer rows.Close()
+	var manifests []types.ChunkManifest
+	for rows.Next() {
+		var m types.ChunkManifest
+		if err := rows.Scan(
+			&m.ID,
+			&m.VersionID,
+			&m.BucketID,
+			&m.ChunkIndex,
+			&m.ChunkID,
+			&m.SizeBytes,
+			&m.ChecksumCRC,
+			pq.Array(&m.NodeIDs),
+		); err != nil {
+			return nil, fmt.Errorf("scan chunk manifest: %w", err)
+		}
+		manifests = append(manifests, m)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate chunk manifests: %w", err)
+	}
+
+	return manifests, nil
 }
 
 func (p *postgresImpl) migrate() error {
