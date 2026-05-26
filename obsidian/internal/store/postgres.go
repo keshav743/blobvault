@@ -30,6 +30,7 @@ type Store interface {
 	CreateVersion(ctx context.Context, version types.Version) error
 	CommitVersion(ctx context.Context, versionID, etag string, sizeBytes int64) error
 	GetLatestVersion(ctx context.Context, objectID string) (*types.Version, error)
+	DeleteVersion(ctx context.Context, versionID string) error
 
 	CreateChunkManifests(ctx context.Context, chunkManifests []types.ChunkManifest) error
 	GetChunkManifests(ctx context.Context, versionID string) ([]types.ChunkManifest, error)
@@ -169,6 +170,25 @@ func (s *postgresImpl) CreateVersion(ctx context.Context, version types.Version)
 	return err
 }
 
+func (s *postgresImpl) DeleteVersion(ctx context.Context, versionID string) error {
+	result, err := s.db.ExecContext(ctx, `
+        UPDATE versions
+        SET status = 'deleted'
+        WHERE id = $1
+    `, versionID)
+	if err != nil {
+		return fmt.Errorf("delete version: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *postgresImpl) CommitVersion(ctx context.Context, versionID, etag string, sizeBytes int64) error {
 	result, err := s.db.ExecContext(ctx, `
         UPDATE versions
@@ -197,6 +217,7 @@ func (s *postgresImpl) GetLatestVersion(ctx context.Context, objectID string) (*
 		FROM versions v
 		JOIN objects o ON o.latest_version_id = v.id
 		WHERE o.id = $1
+		AND v.status != 'deleted'
 	`, objectID)
 
 	if err := row.Scan(

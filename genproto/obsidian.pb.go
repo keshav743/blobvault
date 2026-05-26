@@ -250,10 +250,12 @@ func (x *GetChunkPlacementResponse) GetNodeAddrs() []string {
 
 type CommitObjectRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	VersionId     string                 `protobuf:"bytes,1,opt,name=version_id,json=versionId,proto3" json:"version_id,omitempty"`
-	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	Chunks        []*ChunkManifestEntry  `protobuf:"bytes,4,rep,name=chunks,proto3" json:"chunks,omitempty"`
+	BucketId      string                 `protobuf:"bytes,1,opt,name=bucket_id,json=bucketId,proto3" json:"bucket_id,omitempty"`
+	ObjectId      string                 `protobuf:"bytes,2,opt,name=object_id,json=objectId,proto3" json:"object_id,omitempty"`
+	VersionId     string                 `protobuf:"bytes,3,opt,name=version_id,json=versionId,proto3" json:"version_id,omitempty"`
+	Etag          string                 `protobuf:"bytes,4,opt,name=etag,proto3" json:"etag,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,5,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Chunks        []*ChunkManifestEntry  `protobuf:"bytes,6,rep,name=chunks,proto3" json:"chunks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -286,6 +288,20 @@ func (x *CommitObjectRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CommitObjectRequest.ProtoReflect.Descriptor instead.
 func (*CommitObjectRequest) Descriptor() ([]byte, []int) {
 	return file_proto_obsidian_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CommitObjectRequest) GetBucketId() string {
+	if x != nil {
+		return x.BucketId
+	}
+	return ""
+}
+
+func (x *CommitObjectRequest) GetObjectId() string {
+	if x != nil {
+		return x.ObjectId
+	}
+	return ""
 }
 
 func (x *CommitObjectRequest) GetVersionId() string {
@@ -750,14 +766,16 @@ const file_proto_obsidian_proto_rawDesc = "" +
 	"\x19GetChunkPlacementResponse\x12\x19\n" +
 	"\bchunk_id\x18\x01 \x01(\tR\achunkId\x12\x1d\n" +
 	"\n" +
-	"node_addrs\x18\x02 \x03(\tR\tnodeAddrs\"\x9d\x01\n" +
-	"\x13CommitObjectRequest\x12\x1d\n" +
+	"node_addrs\x18\x02 \x03(\tR\tnodeAddrs\"\xd7\x01\n" +
+	"\x13CommitObjectRequest\x12\x1b\n" +
+	"\tbucket_id\x18\x01 \x01(\tR\bbucketId\x12\x1b\n" +
+	"\tobject_id\x18\x02 \x01(\tR\bobjectId\x12\x1d\n" +
 	"\n" +
-	"version_id\x18\x01 \x01(\tR\tversionId\x12\x12\n" +
-	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x1d\n" +
+	"version_id\x18\x03 \x01(\tR\tversionId\x12\x12\n" +
+	"\x04etag\x18\x04 \x01(\tR\x04etag\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x124\n" +
-	"\x06chunks\x18\x04 \x03(\v2\x1c.obsidian.ChunkManifestEntryR\x06chunks\"5\n" +
+	"size_bytes\x18\x05 \x01(\x03R\tsizeBytes\x124\n" +
+	"\x06chunks\x18\x06 \x03(\v2\x1c.obsidian.ChunkManifestEntryR\x06chunks\"5\n" +
 	"\x14CommitObjectResponse\x12\x1d\n" +
 	"\n" +
 	"version_id\x18\x01 \x01(\tR\tversionId\"C\n" +
