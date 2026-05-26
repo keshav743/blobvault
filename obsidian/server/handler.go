@@ -49,7 +49,7 @@ func (h *Handler) PutObject(ctx context.Context, req *genproto.PutObjectRequest)
 		return nil, status.Errorf(codes.Internal, "create bucket: %v", err)
 	}
 
-	// et bucket — need ID for object creation
+	// get bucket — need ID for object creation
 	bucket, err := h.store.GetBucket(ctx, req.GetBucket())
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "get bucket: %v", err)

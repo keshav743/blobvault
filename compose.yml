@@ -21,9 +21,11 @@ services:
     build:
       context: .
       dockerfile: obsidian/Dockerfile
+    ports:
+      - "9000:9000"  
     environment:
       GRPC_PORT: 9000
-      REGION: ind-blr
+      INFRA_REGION: ind-blr
       CLUSTER_ID: cluster-1
       POSTGRES_DSN: postgres://blobvault:blobvault@postgres-cluster-1:5432/blobvault?sslmode=disable
       ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
@@ -52,6 +54,42 @@ services:
       etcd-1:
         condition: service_started
     restart: unless-stopped
+
+  granite-2:
+    build:
+      context: .
+      dockerfile: granite/Dockerfile
+    environment:
+      GRPC_PORT: 50052
+      DATA_DIR: /granite-data
+      INFRA_REGION: ind-blr
+      INFRA_ZONE: ind-blr-2a
+      CLUSTER_ID: cluster-1
+      ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
+    volumes:
+      - granite-2-data:/granite-data
+    depends_on:
+      etcd-1:
+        condition: service_started
+    restart: unless-stopped
+
+  granite-3:
+    build:
+      context: .
+      dockerfile: granite/Dockerfile
+    environment:
+      GRPC_PORT: 50052
+      DATA_DIR: /granite-data
+      INFRA_REGION: ind-blr
+      INFRA_ZONE: ind-blr-3a
+      CLUSTER_ID: cluster-1
+      ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
+    volumes:
+      - granite-3-data:/granite-data
+    depends_on:
+      etcd-1:
+        condition: service_started
+    restart: unless-stopped        
 
   # ── Metadata Store (per cluster) ──────────────────────────
   postgres-cluster-1:
@@ -119,6 +157,8 @@ services:
 
 volumes:
   granite-1-data:
+  granite-2-data:
+  granite-3-data:
   postgres-cluster-1-data:
   etcd-1-data:
   etcd-2-data:

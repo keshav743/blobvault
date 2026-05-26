@@ -14,6 +14,7 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/lib/pq"
 	_ "github.com/lib/pq"
+	"go.uber.org/fx"
 	"go.uber.org/zap"
 )
 
@@ -34,12 +35,23 @@ type Store interface {
 
 	CreateChunkManifests(ctx context.Context, chunkManifests []types.ChunkManifest) error
 	GetChunkManifests(ctx context.Context, versionID string) ([]types.ChunkManifest, error)
+
+	Close() error
 }
 
 type postgresImpl struct {
 	cfg    config.Config
 	db     *sql.DB
 	logger *zap.Logger
+}
+
+func RegisterLifecycle(lc fx.Lifecycle, store Store) {
+	lc.Append(fx.Hook{
+		OnStop: func(ctx context.Context) error {
+			return store.Close()
+		},
+	})
+
 }
 
 func NewStore(cfg config.Config, logger *zap.Logger) (Store, error) {
@@ -304,8 +316,8 @@ func (s *postgresImpl) GetChunkManifests(ctx context.Context, versionID string) 
 	return manifests, nil
 }
 
-func (p *postgresImpl) migrate() error {
-	driver, err := postgres.WithInstance(p.db, &postgres.Config{})
+func (s *postgresImpl) migrate() error {
+	driver, err := postgres.WithInstance(s.db, &postgres.Config{})
 	if err != nil {
 		return fmt.Errorf("migration driver: %w", err)
 	}
@@ -319,7 +331,6 @@ func (p *postgresImpl) migrate() error {
 		return fmt.Errorf("init migrations: %w", err)
 	}
 
-	defer m.Close()
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
@@ -327,6 +338,6 @@ func (p *postgresImpl) migrate() error {
 	return nil
 }
 
-func (p *postgresImpl) Close() error {
-	return p.db.Close()
+func (s *postgresImpl) Close() error {
+	return s.db.Close()
 }

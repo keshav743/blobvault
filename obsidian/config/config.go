@@ -16,7 +16,7 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	region, err := utils.RequireEnv("REGION")
+	region, err := utils.RequireEnv("INFRA_REGION")
 	if err != nil || region == "" {
 		return Config{}, fmt.Errorf("can't find region")
 	}
