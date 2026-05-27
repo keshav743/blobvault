@@ -6,6 +6,7 @@ import (
 	"github.com/blobvault/vaultgate/internal/chunker"
 	"github.com/blobvault/vaultgate/internal/graniteclient"
 	"github.com/blobvault/vaultgate/internal/manifest"
+	"github.com/blobvault/vaultgate/internal/obsidianclient"
 	"github.com/blobvault/vaultgate/server"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
@@ -20,5 +21,6 @@ func main() {
 		checksum.Module,
 		chunker.Module,
 		graniteclient.Module,
+		obsidianclient.Module,
 	).Run()
 }

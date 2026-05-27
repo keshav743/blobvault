@@ -9,6 +9,7 @@ import (
 type Config struct {
 	HTTPPort          int64
 	GraniteAddr       string
+	ObsidianAddr      string
 	PerChunkSizeBytes int64
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
@@ -19,6 +20,10 @@ func Load() (Config, error) {
 	var err error
 
 	cfg.GraniteAddr, err = utils.RequireEnv("GRANITE_ADDR")
+	if err != nil {
+		return cfg, err
+	}
+	cfg.ObsidianAddr, err = utils.RequireEnv("OBSIDIAN_ADDR")
 	if err != nil {
 		return cfg, err
 	}

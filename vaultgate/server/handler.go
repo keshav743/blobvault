@@ -15,18 +15,20 @@ import (
 	"github.com/blobvault/vaultgate/internal/chunker"
 	"github.com/blobvault/vaultgate/internal/graniteclient"
 	"github.com/blobvault/vaultgate/internal/manifest"
+	"github.com/blobvault/vaultgate/internal/obsidianclient"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
 type Handler struct {
-	cfg           config.Config
-	checksum      checksum.StreamingChecksum
-	chunker       *chunker.Chunker
-	graniteClient graniteclient.Client
-	manifest      *manifest.Manifest
-	logger        *zap.Logger
+	cfg            config.Config
+	checksum       checksum.StreamingChecksum
+	chunker        *chunker.Chunker
+	graniteClient  graniteclient.Client
+	obsidianclient obsidianclient.Client
+	manifest       *manifest.Manifest
+	logger         *zap.Logger
 }
 
 func NewHandler(
@@ -34,16 +36,18 @@ func NewHandler(
 	checksum checksum.StreamingChecksum,
 	chunker *chunker.Chunker,
 	graniteClient graniteclient.Client,
+	obsidianclient obsidianclient.Client,
 	manifest *manifest.Manifest,
 	logger *zap.Logger,
 ) *Handler {
 	return &Handler{
-		cfg:           cfg,
-		checksum:      checksum,
-		chunker:       chunker,
-		graniteClient: graniteClient,
-		manifest:      manifest,
-		logger:        logger,
+		cfg:            cfg,
+		checksum:       checksum,
+		chunker:        chunker,
+		graniteClient:  graniteClient,
+		obsidianclient: obsidianclient,
+		manifest:       manifest,
+		logger:         logger,
 	}
 }
 

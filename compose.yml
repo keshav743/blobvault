@@ -10,6 +10,7 @@ services:
     environment:
       HTTP_PORT: 8001
       GRANITE_ADDR: granite-1:50051
+      OBSIDIAN_ADDR: obsidian-1:9000
       PER_CHUNK_SIZE_BYTES: 67108864
     depends_on:
       - granite-1
