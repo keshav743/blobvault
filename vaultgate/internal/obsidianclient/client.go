@@ -11,11 +11,11 @@ import (
 )
 
 type Client interface {
-	PutObject(ctx context.Context, bucket, key, contentType string) (string, error)
+	PutObject(ctx context.Context, bucket, key, contentType string) (string, string, string, error)
 	GetChunkPlacement(ctx context.Context, versionID string, chunkIndex int32, chunkSize int64) (string, []string, error)
 	CommitObject(ctx context.Context, req CommitRequest) error
 	GetChunkManifest(ctx context.Context, bucket, key string) (*ManifestResponse, error)
-	DeleteObject(ctx context.Context, bucket, key string) ([]string, error)
+	DeleteObject(ctx context.Context, bucket, key string) (*ManifestResponse, error)
 }
 
 type client struct {
@@ -34,16 +34,16 @@ func NewClient(cfg config.Config) (Client, error) {
 	}, nil
 }
 
-func (c *client) PutObject(ctx context.Context, bucket, key, contentType string) (string, error) {
+func (c *client) PutObject(ctx context.Context, bucket, key, contentType string) (string, string, string, error) {
 	resp, err := c.client.PutObject(ctx, &genproto.PutObjectRequest{
 		Bucket:      bucket,
 		Key:         key,
 		ContentType: contentType,
 	})
 	if err != nil {
-		return "", fmt.Errorf("put object: %w", err)
+		return "", "", "", fmt.Errorf("put object: %w", err)
 	}
-	return resp.VersionId, nil
+	return resp.VersionId, resp.ObjectId, resp.BucketId, nil
 }
 
 func (c *client) GetChunkPlacement(ctx context.Context, versionID string, chunkIndex int32, chunkSize int64) (string, []string, error) {
@@ -112,7 +112,7 @@ func (c *client) GetChunkManifest(ctx context.Context, bucket, key string) (*Man
 	}, nil
 }
 
-func (c *client) DeleteObject(ctx context.Context, bucket, key string) ([]string, error) {
+func (c *client) DeleteObject(ctx context.Context, bucket, key string) (*ManifestResponse, error) {
 	resp, err := c.client.DeleteObject(ctx, &genproto.DeleteObjectRequest{
 		Bucket: bucket,
 		Key:    key,
@@ -120,5 +120,20 @@ func (c *client) DeleteObject(ctx context.Context, bucket, key string) ([]string
 	if err != nil {
 		return nil, fmt.Errorf("delete object: %w", err)
 	}
-	return resp.ChunkIds, nil
+
+	// Need these details to issue deletes (best effort) / otherwise background job cleans up stuff
+	chunks := make([]ChunkEntry, len(resp.Chunks))
+	for i, c := range resp.Chunks {
+		chunks[i] = ChunkEntry{
+			ChunkIndex:  c.ChunkIndex,
+			ChunkID:     c.ChunkId,
+			SizeBytes:   c.SizeBytes,
+			ChecksumCRC: c.ChecksumCrc,
+			NodeIDs:     c.NodeIds,
+		}
+	}
+	return &ManifestResponse{
+		VersionID: resp.VersionId,
+		Chunks:    chunks,
+	}, nil
 }

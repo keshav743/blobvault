@@ -1,12 +1,15 @@
 package graniteclient
 
 import (
+	"sync"
+
 	"github.com/blobvault/genproto"
 	"go.uber.org/zap"
 )
 
 type client struct {
-	client genproto.GraniteClient
+	mu     sync.RWMutex
+	conns  map[string]genproto.GraniteClient
 	logger *zap.Logger
 }
 

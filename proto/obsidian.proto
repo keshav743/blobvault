@@ -25,6 +25,8 @@ message PutObjectRequest {
 
 message PutObjectResponse {
   string version_id = 1;
+  string object_id  = 2;
+  string bucket_id  = 3;
 }
 
 // As soon as a we break each chunk, we call obsidian to placement information for that chunk
@@ -74,7 +76,7 @@ message DeleteObjectRequest {
 
 message DeleteObjectResponse {
   string version_id = 1;
-  repeated string chunk_ids = 2;
+  repeated ChunkManifestEntry chunks = 2;
 }
 
 // Used when commiting the blob after we have successfully wrote it to a quorom of nodes

@@ -13,26 +13,54 @@ import (
 )
 
 type Client interface {
-	PutChunk(ctx context.Context, chunk chunker.Chunk, blobID string) (uint32, error)
-	GetChunk(ctx context.Context, chunkID string) (*ChunkData, error)
-	DeleteChunk(ctx context.Context, chunkID string) error
+	PutChunk(ctx context.Context, chunk chunker.Chunk, nodeAddr, blobID string) (uint32, error)
+	GetChunk(ctx context.Context, chunkID, nodeAddr string) (*ChunkData, error)
+	DeleteChunk(ctx context.Context, chunkID, nodeAddr string) error
 }
 
 func NewGraniteClient(cfg config.Config, logger *zap.Logger) (Client, error) {
-	conn, err := grpc.NewClient(cfg.GraniteAddr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("connect to granite: %w", err)
-	}
 	return &client{
-		client: genproto.NewGraniteClient(conn),
+		conns:  make(map[string]genproto.GraniteClient),
 		logger: logger,
 	}, nil
 }
 
-func (c *client) PutChunk(ctx context.Context, chunk chunker.Chunk, blobID string) (uint32, error) {
-	stream, err := c.client.PutChunk(ctx)
+func (g *client) getConn(addr string) (genproto.GraniteClient, error) {
+	// Check if we already hold connection in memory for that node
+	g.mu.RLock()
+	if conn, ok := g.conns[addr]; ok {
+		g.mu.RUnlock()
+		return conn, nil
+	}
+	g.mu.RUnlock()
+
+	// double check after acquiring write lock
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if conn, ok := g.conns[addr]; ok {
+		return conn, nil
+	}
+
+	conn, err := grpc.NewClient(addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("connect to granite %s: %w", addr, err)
+	}
+
+	// Create the client and store it in the connection map
+	client := genproto.NewGraniteClient(conn)
+	g.conns[addr] = client
+	return client, nil
+}
+
+func (c *client) PutChunk(ctx context.Context, chunk chunker.Chunk, blobID, nodeAddr string) (uint32, error) {
+	client, err := c.getConn(nodeAddr)
+	if err != nil {
+		return 0, fmt.Errorf("cannot connect to %s: %w", nodeAddr, err)
+	}
+
+	stream, err := client.PutChunk(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("open put stream: %w", err)
 	}
@@ -78,8 +106,13 @@ func (c *client) PutChunk(ctx context.Context, chunk chunker.Chunk, blobID strin
 	return resp.Checksum, nil
 }
 
-func (c *client) GetChunk(ctx context.Context, chunkID string) (*ChunkData, error) {
-	stream, err := c.client.GetChunk(ctx, &genproto.GetChunkRequest{
+func (c *client) GetChunk(ctx context.Context, chunkID, nodeAddr string) (*ChunkData, error) {
+	client, err := c.getConn(nodeAddr)
+	if err != nil {
+		return nil, fmt.Errorf("cannot connect to %s: %w", nodeAddr, err)
+	}
+
+	stream, err := client.GetChunk(ctx, &genproto.GetChunkRequest{
 		ChunkId: chunkID,
 	})
 	if err != nil {
@@ -106,11 +139,17 @@ func (c *client) GetChunk(ctx context.Context, chunkID string) (*ChunkData, erro
 	}, nil
 }
 
-func (c *client) DeleteChunk(ctx context.Context, chunkID string) error {
-	if _, err := c.client.DeleteChunk(ctx, &genproto.DeleteChunkRequest{
+func (c *client) DeleteChunk(ctx context.Context, chunkID, nodeAddr string) error {
+	client, err := c.getConn(nodeAddr)
+	if err != nil {
+		return fmt.Errorf("cannot connect to %s: %w", nodeAddr, err)
+	}
+
+	if _, err := client.DeleteChunk(ctx, &genproto.DeleteChunkRequest{
 		ChunkId: chunkID,
 	}); err != nil {
 		return fmt.Errorf("delete chunk %s: %w", chunkID, err)
 	}
+
 	return nil
 }

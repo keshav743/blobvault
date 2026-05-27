@@ -7,12 +7,11 @@
 package genproto
 
 import (
+	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
-
-	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
-	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
 
 const (
@@ -94,6 +93,8 @@ func (x *PutObjectRequest) GetContentType() string {
 type PutObjectResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	VersionId     string                 `protobuf:"bytes,1,opt,name=version_id,json=versionId,proto3" json:"version_id,omitempty"`
+	ObjectId      string                 `protobuf:"bytes,2,opt,name=object_id,json=objectId,proto3" json:"object_id,omitempty"`
+	BucketId      string                 `protobuf:"bytes,3,opt,name=bucket_id,json=bucketId,proto3" json:"bucket_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -131,6 +132,20 @@ func (*PutObjectResponse) Descriptor() ([]byte, []int) {
 func (x *PutObjectResponse) GetVersionId() string {
 	if x != nil {
 		return x.VersionId
+	}
+	return ""
+}
+
+func (x *PutObjectResponse) GetObjectId() string {
+	if x != nil {
+		return x.ObjectId
+	}
+	return ""
+}
+
+func (x *PutObjectResponse) GetBucketId() string {
+	if x != nil {
+		return x.BucketId
 	}
 	return ""
 }
@@ -554,7 +569,7 @@ func (x *DeleteObjectRequest) GetKey() string {
 type DeleteObjectResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	VersionId     string                 `protobuf:"bytes,1,opt,name=version_id,json=versionId,proto3" json:"version_id,omitempty"`
-	ChunkIds      []string               `protobuf:"bytes,2,rep,name=chunk_ids,json=chunkIds,proto3" json:"chunk_ids,omitempty"`
+	Chunks        []*ChunkManifestEntry  `protobuf:"bytes,2,rep,name=chunks,proto3" json:"chunks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -596,9 +611,9 @@ func (x *DeleteObjectResponse) GetVersionId() string {
 	return ""
 }
 
-func (x *DeleteObjectResponse) GetChunkIds() []string {
+func (x *DeleteObjectResponse) GetChunks() []*ChunkManifestEntry {
 	if x != nil {
-		return x.ChunkIds
+		return x.Chunks
 	}
 	return nil
 }
@@ -753,10 +768,12 @@ const file_proto_obsidian_proto_rawDesc = "" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x1d\n" +
 	"\n" +
 	"version_id\x18\x03 \x01(\tR\tversionId\x12!\n" +
-	"\fcontent_type\x18\x04 \x01(\tR\vcontentType\"2\n" +
+	"\fcontent_type\x18\x04 \x01(\tR\vcontentType\"l\n" +
 	"\x11PutObjectResponse\x12\x1d\n" +
 	"\n" +
-	"version_id\x18\x01 \x01(\tR\tversionId\"y\n" +
+	"version_id\x18\x01 \x01(\tR\tversionId\x12\x1b\n" +
+	"\tobject_id\x18\x02 \x01(\tR\bobjectId\x12\x1b\n" +
+	"\tbucket_id\x18\x03 \x01(\tR\bbucketId\"y\n" +
 	"\x18GetChunkPlacementRequest\x12\x1d\n" +
 	"\n" +
 	"version_id\x18\x01 \x01(\tR\tversionId\x12\x1f\n" +
@@ -792,11 +809,11 @@ const file_proto_obsidian_proto_rawDesc = "" +
 	"\x06chunks\x18\x04 \x03(\v2\x1c.obsidian.ChunkManifestEntryR\x06chunks\"?\n" +
 	"\x13DeleteObjectRequest\x12\x16\n" +
 	"\x06bucket\x18\x01 \x01(\tR\x06bucket\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key\"R\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\"k\n" +
 	"\x14DeleteObjectResponse\x12\x1d\n" +
 	"\n" +
-	"version_id\x18\x01 \x01(\tR\tversionId\x12\x1b\n" +
-	"\tchunk_ids\x18\x02 \x03(\tR\bchunkIds\"\xad\x01\n" +
+	"version_id\x18\x01 \x01(\tR\tversionId\x124\n" +
+	"\x06chunks\x18\x02 \x03(\v2\x1c.obsidian.ChunkManifestEntryR\x06chunks\"\xad\x01\n" +
 	"\x12ChunkManifestEntry\x12\x1f\n" +
 	"\vchunk_index\x18\x01 \x01(\x05R\n" +
 	"chunkIndex\x12\x19\n" +
@@ -849,21 +866,22 @@ var file_proto_obsidian_proto_goTypes = []any{
 var file_proto_obsidian_proto_depIdxs = []int32{
 	10, // 0: obsidian.CommitObjectRequest.chunks:type_name -> obsidian.ChunkManifestEntry
 	10, // 1: obsidian.GetChunkManifestResponse.chunks:type_name -> obsidian.ChunkManifestEntry
-	0,  // 2: obsidian.Obsidian.PutObject:input_type -> obsidian.PutObjectRequest
-	2,  // 3: obsidian.Obsidian.GetChunkPlacement:input_type -> obsidian.GetChunkPlacementRequest
-	4,  // 4: obsidian.Obsidian.CommitObject:input_type -> obsidian.CommitObjectRequest
-	6,  // 5: obsidian.Obsidian.GetChunkManifest:input_type -> obsidian.GetChunkManifestRequest
-	8,  // 6: obsidian.Obsidian.DeleteObject:input_type -> obsidian.DeleteObjectRequest
-	1,  // 7: obsidian.Obsidian.PutObject:output_type -> obsidian.PutObjectResponse
-	3,  // 8: obsidian.Obsidian.GetChunkPlacement:output_type -> obsidian.GetChunkPlacementResponse
-	5,  // 9: obsidian.Obsidian.CommitObject:output_type -> obsidian.CommitObjectResponse
-	7,  // 10: obsidian.Obsidian.GetChunkManifest:output_type -> obsidian.GetChunkManifestResponse
-	9,  // 11: obsidian.Obsidian.DeleteObject:output_type -> obsidian.DeleteObjectResponse
-	7,  // [7:12] is the sub-list for method output_type
-	2,  // [2:7] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	10, // 2: obsidian.DeleteObjectResponse.chunks:type_name -> obsidian.ChunkManifestEntry
+	0,  // 3: obsidian.Obsidian.PutObject:input_type -> obsidian.PutObjectRequest
+	2,  // 4: obsidian.Obsidian.GetChunkPlacement:input_type -> obsidian.GetChunkPlacementRequest
+	4,  // 5: obsidian.Obsidian.CommitObject:input_type -> obsidian.CommitObjectRequest
+	6,  // 6: obsidian.Obsidian.GetChunkManifest:input_type -> obsidian.GetChunkManifestRequest
+	8,  // 7: obsidian.Obsidian.DeleteObject:input_type -> obsidian.DeleteObjectRequest
+	1,  // 8: obsidian.Obsidian.PutObject:output_type -> obsidian.PutObjectResponse
+	3,  // 9: obsidian.Obsidian.GetChunkPlacement:output_type -> obsidian.GetChunkPlacementResponse
+	5,  // 10: obsidian.Obsidian.CommitObject:output_type -> obsidian.CommitObjectResponse
+	7,  // 11: obsidian.Obsidian.GetChunkManifest:output_type -> obsidian.GetChunkManifestResponse
+	9,  // 12: obsidian.Obsidian.DeleteObject:output_type -> obsidian.DeleteObjectResponse
+	8,  // [8:13] is the sub-list for method output_type
+	3,  // [3:8] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_proto_obsidian_proto_init() }

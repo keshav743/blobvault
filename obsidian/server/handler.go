@@ -89,6 +89,8 @@ func (h *Handler) PutObject(ctx context.Context, req *genproto.PutObjectRequest)
 	)
 	return &genproto.PutObjectResponse{
 		VersionId: req.GetVersionId(),
+		ObjectId:  object.ID,
+		BucketId:  bucket.ID,
 	}, nil
 }
 
@@ -276,6 +278,18 @@ func (h *Handler) DeleteObject(ctx context.Context, req *genproto.DeleteObjectRe
 		return nil, status.Errorf(codes.Internal, "get chunk manifests: %v", err)
 	}
 
+	// collect chunk manifests — return full entries with node_ids
+	chunks := make([]*genproto.ChunkManifestEntry, len(manifests))
+	for i, m := range manifests {
+		chunks[i] = &genproto.ChunkManifestEntry{
+			ChunkIndex:  int32(m.ChunkIndex),
+			ChunkId:     m.ChunkID,
+			SizeBytes:   m.SizeBytes,
+			ChecksumCrc: m.ChecksumCRC,
+			NodeIds:     m.NodeIDs,
+		}
+	}
+
 	// mark version deleted
 	if err := h.store.DeleteVersion(ctx, version.ID); err != nil {
 		return nil, status.Errorf(codes.Internal, "delete version: %v", err)
@@ -294,7 +308,9 @@ func (h *Handler) DeleteObject(ctx context.Context, req *genproto.DeleteObjectRe
 		zap.String("version_id", version.ID),
 		zap.Int("chunks", len(chunkIDs)),
 	)
+
 	return &genproto.DeleteObjectResponse{
-		ChunkIds: chunkIDs,
+		VersionId: version.ID,
+		Chunks:    chunks,
 	}, nil
 }

@@ -17,18 +17,19 @@ import (
 	"github.com/blobvault/vaultgate/internal/manifest"
 	"github.com/blobvault/vaultgate/internal/obsidianclient"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"go.uber.org/zap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type Handler struct {
-	cfg            config.Config
-	checksum       checksum.StreamingChecksum
-	chunker        *chunker.Chunker
-	graniteClient  graniteclient.Client
-	obsidianclient obsidianclient.Client
-	manifest       *manifest.Manifest
-	logger         *zap.Logger
+	cfg           config.Config
+	checksum      checksum.StreamingChecksum
+	chunker       *chunker.Chunker
+	graniteClient graniteclient.Client
+	obsidian      obsidianclient.Client
+	manifest      *manifest.Manifest
+	logger        *zap.Logger
 }
 
 func NewHandler(
@@ -36,18 +37,18 @@ func NewHandler(
 	checksum checksum.StreamingChecksum,
 	chunker *chunker.Chunker,
 	graniteClient graniteclient.Client,
-	obsidianclient obsidianclient.Client,
+	obsidian obsidianclient.Client,
 	manifest *manifest.Manifest,
 	logger *zap.Logger,
 ) *Handler {
 	return &Handler{
-		cfg:            cfg,
-		checksum:       checksum,
-		chunker:        chunker,
-		graniteClient:  graniteClient,
-		obsidianclient: obsidianclient,
-		manifest:       manifest,
-		logger:         logger,
+		cfg:           cfg,
+		checksum:      checksum,
+		chunker:       chunker,
+		graniteClient: graniteClient,
+		obsidian:      obsidian,
+		manifest:      manifest,
+		logger:        logger,
 	}
 }
 
@@ -59,36 +60,65 @@ func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	versionID := uuid.Must(uuid.NewV7()).String()
-	oldManifestEntry, _ := h.manifest.Get(bucket, key)
+	// initiate upload — Obsidian creates bucket/object/version
+	versionID, objectID, bucketID, err := h.obsidian.PutObject(
+		r.Context(), bucket, key, r.Header.Get("Content-Type"),
+	)
+	if err != nil {
+		h.logger.Error("put object failed", zap.String("bucket", bucket), zap.String("key", key), zap.Error(err))
+		http.Error(w, "failed to initiate upload", http.StatusInternalServerError)
+		return
+	}
 
-	// For ETag: (Entity Tag) is an HTTP header field acting as a unique
-	// identifier for a specific version of a web resource.
 	md5Hasher := md5.New()
-	var chunkIDs []string
-	err := h.chunker.Stream(r.Context(), r.Body, bucket, key, versionID,
+	var chunkEntries []obsidianclient.ChunkEntry
+	var writtenChunks []struct{ id, addr string } // for cleanup on failure
+	err = h.chunker.Stream(r.Context(), r.Body, bucket, key, versionID,
 		func(ctx context.Context, chunk chunker.Chunk) error {
-			md5Hasher.Write(chunk.Data)        // feed into ETag hasher
-			chunkHasher := h.checksum.Hasher() // For per chunk transport verification
+			md5Hasher.Write(chunk.Data)
+			chunkID, nodeAddrs, err := h.obsidian.GetChunkPlacement(
+				ctx, versionID, int32(chunk.Index), int64(len(chunk.Data)),
+			)
+			if err != nil {
+				return fmt.Errorf("get placement chunk %d: %w", chunk.Index, err)
+			}
+
+			// transit checksum
+			chunkHasher := h.checksum.Hasher()
 			chunkHasher.Write(chunk.Data)
 			ourChecksum := chunkHasher.Sum32()
-			graniteChecksum, err := h.graniteClient.PutChunk(ctx, chunk, bucket+"/"+key)
+
+			// write to a single Granite node
+			// TODO: Phase 3 - fan out to all nodeAddrs with quorum
+			chunk.ID = chunkID
+			graniteChecksum, err := h.graniteClient.PutChunk(ctx, chunk, nodeAddrs[0], bucket+"/"+key)
 			if err != nil {
 				return fmt.Errorf("put chunk %d: %w", chunk.Index, err)
 			}
+
+			//verify transit integrity
 			if ourChecksum != graniteChecksum {
-				_ = h.graniteClient.DeleteChunk(ctx, chunk.ID)
+				_ = h.graniteClient.DeleteChunk(ctx, chunkID, nodeAddrs[0])
 				return fmt.Errorf("chunk %d checksum mismatch", chunk.Index)
 			}
-			chunkIDs = append(chunkIDs, chunk.ID)
+
+			writtenChunks = append(writtenChunks, struct{ id, addr string }{chunkID, nodeAddrs[0]})
+			chunkEntries = append(chunkEntries, obsidianclient.ChunkEntry{
+				ChunkIndex:  int32(chunk.Index),
+				ChunkID:     chunkID,
+				SizeBytes:   int64(len(chunk.Data)),
+				ChecksumCRC: graniteChecksum,
+				NodeIDs:     nodeAddrs,
+			})
 			return nil
 		},
 	)
+
+	// cleanup written chunks
 	if err != nil {
-		// cleanup already written chunks — orphan prevention
-		for _, id := range chunkIDs {
-			if cleanupErr := h.graniteClient.DeleteChunk(r.Context(), id); cleanupErr != nil {
-				h.logger.Warn("failed to cleanup chunk after failed put", zap.String("chunk_id", id), zap.Error(cleanupErr))
+		for _, c := range writtenChunks {
+			if cleanupErr := h.graniteClient.DeleteChunk(r.Context(), c.id, c.addr); cleanupErr != nil {
+				h.logger.Warn("failed to cleanup chunk", zap.String("chunk_id", c.id), zap.Error(cleanupErr))
 			}
 		}
 		h.logger.Error("put failed", zap.String("bucket", bucket), zap.String("key", key), zap.Error(err))
@@ -96,12 +126,24 @@ func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// commit to Obsidian
 	etag := hex.EncodeToString(md5Hasher.Sum(nil))
-	h.manifest.Put(bucket, key, chunkIDs, etag)
-	for _, id := range oldManifestEntry.ChunkIDs {
-		if err := h.graniteClient.DeleteChunk(r.Context(), id); err != nil {
-			h.logger.Warn("failed to delete old chunk", zap.String("chunk_id", id), zap.Error(err))
-		}
+	totalSize := int64(0)
+	for _, c := range chunkEntries {
+		totalSize += c.SizeBytes
+	}
+
+	if err := h.obsidian.CommitObject(r.Context(), obsidianclient.CommitRequest{
+		VersionID: versionID,
+		ObjectID:  objectID,
+		BucketID:  bucketID,
+		ETag:      etag,
+		SizeBytes: totalSize,
+		Chunks:    chunkEntries,
+	}); err != nil {
+		h.logger.Error("commit failed", zap.String("version_id", versionID), zap.Error(err))
+		http.Error(w, "failed to commit upload", http.StatusInternalServerError)
+		return
 	}
 
 	w.Header().Set("ETag", fmt.Sprintf("%q", etag))
@@ -111,7 +153,7 @@ func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 		zap.String("key", key),
 		zap.String("version_id", versionID),
 		zap.String("etag", etag),
-		zap.Int("chunks", len(chunkIDs)),
+		zap.Int("chunks", len(chunkEntries)),
 	)
 }
 
@@ -123,28 +165,32 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	manifestEntry, err := h.manifest.Get(bucket, key)
+	manifest, err := h.obsidian.GetChunkManifest(r.Context(), bucket, key)
 	if err != nil {
-		if errors.Is(err, manifest.ManifestNotFoundError) {
-			http.Error(w, "blob manifest not found", http.StatusNotFound)
+		if isNotFound(err) {
+			http.Error(w, "object not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, "failed to get blob manifest", http.StatusInternalServerError)
+		h.logger.Error("get chunk manifest failed", zap.String("bucket", bucket), zap.String("key", key), zap.Error(err))
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	// Apparently we cannot modify headers once we start the steam it seems
-	w.Header().Set("Trailer", "X-Stream-Error")
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("ETag", fmt.Sprintf("%q", manifest.ETag))
+	w.Header().Set("Trailer", "X-Checksum-Error")
 	w.WriteHeader(http.StatusOK)
 
 	// Stream chunk one by one
+	// Only trying once that too from the first node always
+	// TODO: should try from other node if this errors out, should choose node intelligently
 	var streamError bool
-	for _, chunkID := range manifestEntry.ChunkIDs {
-		chunkData, err := h.graniteClient.GetChunk(r.Context(), chunkID)
+	for _, chunk := range manifest.Chunks {
+		chunkData, err := h.graniteClient.GetChunk(r.Context(), chunk.ChunkID, chunk.NodeIDs[0])
 		if err != nil {
 			streamError = true
-			h.logger.Error("get chunk failed", zap.String("chunk_id", chunkID), zap.Error(err))
+			h.logger.Error("get chunk failed", zap.String("chunk_id", chunk.ChunkID), zap.Error(err))
 			break
 		}
 
@@ -153,7 +199,7 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		tee := io.TeeReader(chunkData.Reader, hasher)
 		if _, err := io.Copy(w, tee); err != nil {
 			streamError = true
-			h.logger.Error("stream chunk failed", zap.String("chunk_id", chunkID), zap.Error(err))
+			h.logger.Error("stream chunk failed", zap.String("chunk_id", chunk.ChunkID), zap.Error(err))
 			break
 		}
 
@@ -162,7 +208,7 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		if hasher.Sum32() != chunkData.Checksum {
 			streamError = true
 			h.logger.Error("checksum mismatch on read — corruption detected",
-				zap.String("chunk_id", chunkID),
+				zap.String("chunk_id", chunk.ChunkID),
 				zap.Uint32("expected", chunkData.Checksum),
 				zap.Uint32("got", hasher.Sum32()),
 			)
@@ -177,7 +223,7 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		h.logger.Info("object served",
 			zap.String("bucket", bucket),
 			zap.String("key", key),
-			zap.Int("num_chunks", len(manifestEntry.ChunkIDs)),
+			zap.Int("num_chunks", len(manifest.Chunks)),
 		)
 	}
 }
@@ -190,50 +236,40 @@ func (h *Handler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	manifestEntry, err := h.manifest.Get(bucket, key)
+	// tell Obsidian to delete — get back chunk locations
+	manifest, err := h.obsidian.DeleteObject(r.Context(), bucket, key)
 	if err != nil {
-		if errors.Is(err, manifest.ManifestNotFoundError) {
-			http.Error(w, "blob manifest not found", http.StatusNotFound)
+		if isNotFound(err) {
+			http.Error(w, "object not found", http.StatusNotFound)
 			return
 		}
-		h.logger.Error("get manifest failed", zap.String("key", key), zap.Error(err))
-		http.Error(w, "failed to get blob manifest", http.StatusInternalServerError)
+		h.logger.Error("delete object failed", zap.String("bucket", bucket), zap.String("key", key), zap.Error(err))
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
-	// delete chunks first — parallel, best effort
+	// Delete chunks first — parallel, best effort
 	// Left over will be removed by background jobs
+	// For now, removing the data just from first node
+	// TODO: will have to remove from all nodes
 	var wg sync.WaitGroup
-	for _, chunkID := range manifestEntry.ChunkIDs {
+	for _, chunk := range manifest.Chunks {
 		wg.Add(1)
-		go func(id string) {
+		go func(chunk obsidianclient.ChunkEntry) {
 			defer wg.Done()
-			if err := h.graniteClient.DeleteChunk(r.Context(), id); err != nil {
-				h.logger.Warn("delete chunk failed — will be cleaned up by scrub",
-					zap.String("chunk_id", id),
-					zap.Error(err),
-				)
+			if err := h.graniteClient.DeleteChunk(r.Context(), chunk.ChunkID, chunk.NodeIDs[0]); err != nil {
+				h.logger.Warn("delete chunk failed — will be cleaned up by scrub", zap.String("chunk_id", chunk.ChunkID), zap.Error(err))
 			}
-		}(chunkID)
+		}(chunk)
 	}
 	wg.Wait()
 
-	if err := h.manifest.Delete(bucket, key); err != nil {
-		if errors.Is(err, manifest.ManifestNotFoundError) {
-			http.Error(w, "blob manifest not found", http.StatusNotFound)
-			return
-		}
-		h.logger.Error("delete manifest failed", zap.String("key", key), zap.Error(err))
-		http.Error(w, "failed to delete blob manifest", http.StatusInternalServerError)
-		return
-	}
-
+	w.WriteHeader(http.StatusNoContent)
 	h.logger.Info("object deleted",
 		zap.String("bucket", bucket),
 		zap.String("key", key),
-		zap.Int("num_chunks", len(manifestEntry.ChunkIDs)),
+		zap.Int("chunks", len(manifest.Chunks)),
 	)
-	w.WriteHeader(http.StatusOK)
 }
 
 func (h *Handler) HandleHead(w http.ResponseWriter, r *http.Request) {
@@ -263,4 +299,8 @@ func (h *Handler) HandleHead(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) HandleListBucket(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "not implemented", http.StatusNotImplemented)
+}
+
+func isNotFound(err error) bool {
+	return status.Code(err) == codes.NotFound
 }
