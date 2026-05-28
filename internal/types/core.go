@@ -2,6 +2,12 @@ package types
 
 import "time"
 
+const (
+	ReplicationStatusPending  = "pending"
+	ReplicationStatusComplete = "complete"
+	ReplicationStatusFailed   = "failed"
+)
+
 type Bucket struct {
 	ID         string
 	Name       string
@@ -38,4 +44,17 @@ type ChunkManifest struct {
 	SizeBytes   int64    // actual bytes in this chunk
 	ChecksumCRC uint32   // CRC32C — for repair verification in Phase 3
 	NodeIDs     []string // ["granite-1", "granite-2", "granite-3"] RF=3
+}
+
+type ChunkReplication struct {
+	ID            string
+	ChunkID       string
+	VersionID     string
+	BucketID      string
+	NodeID        string
+	Status        string // pending | complete | failed
+	Attempts      int
+	CompleteCount int64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }

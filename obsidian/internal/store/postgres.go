@@ -36,6 +36,11 @@ type Store interface {
 	CreateChunkManifests(ctx context.Context, chunkManifests []types.ChunkManifest) error
 	GetChunkManifests(ctx context.Context, versionID string) ([]types.ChunkManifest, error)
 
+	CreateChunkReplications(ctx context.Context, records []types.ChunkReplication) error
+	UpdateChunkReplicationStatus(ctx context.Context, chunkID, nodeID, status string) error
+	GetPendingReplications(ctx context.Context, status string, olderThan time.Duration, limit, offset int64) ([]types.ChunkReplication, error)
+	GetUnderReplicatedChunks(ctx context.Context, rf, limit, offset int64) ([]types.ChunkReplication, error)
+
 	Close() error
 }
 
@@ -314,6 +319,118 @@ func (s *postgresImpl) GetChunkManifests(ctx context.Context, versionID string) 
 	}
 
 	return manifests, nil
+}
+
+func (s *postgresImpl) CreateChunkReplications(ctx context.Context, records []types.ChunkReplication) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to create tx to upload chunk replicaiton records: %w", err)
+	}
+
+	for _, record := range records {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO chunk_replication (id, chunk_id, version_id, bucket_id, node_id, attempts, status)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, record.ID, record.ChunkID, record.VersionID, record.BucketID, record.NodeID, record.Attempts, record.Status)
+		if err != nil {
+			tx.Rollback() // best effort, ignore rollback error
+			return fmt.Errorf("insert chunk replication record %s: %w", record.ID, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *postgresImpl) UpdateChunkReplicationStatus(ctx context.Context, chunkID, nodeID, status string) error {
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE chunk_replication
+		SET status = $1
+		WHERE chunk_id = $2 AND node_id = $3
+	`, status, chunkID, nodeID)
+	if err != nil {
+		return fmt.Errorf("update chunk replication: %w", err)
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update chunk replication rows affected: %w", err)
+	}
+	if rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *postgresImpl) GetPendingReplications(ctx context.Context, status string, olderThan time.Duration, limit, offset int64) ([]types.ChunkReplication, error) {
+	cutoff := time.Now().Add(-olderThan)
+	rows, err := s.db.QueryContext(ctx, `
+        SELECT id, chunk_id, version_id, bucket_id, node_id, status, attempts, created_at, updated_at
+        FROM chunk_replication
+        WHERE status = $1 AND created_at <= $2
+        ORDER BY created_at ASC
+		LIMIT $3 OFFSET $4
+    `, status, cutoff, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("get pending replications: %w", err)
+	}
+
+	defer rows.Close()
+	var jobs []types.ChunkReplication
+	for rows.Next() {
+		var job types.ChunkReplication
+		if err := rows.Scan(
+			&job.ID,
+			&job.ChunkID,
+			&job.VersionID,
+			&job.BucketID,
+			&job.NodeID,
+			&job.Status,
+			&job.Attempts,
+			&job.CreatedAt,
+			&job.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan chunk replication record: %w", err)
+		}
+		jobs = append(jobs, job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate chunk replcaition record: %w", err)
+	}
+
+	return jobs, nil
+}
+
+func (s *postgresImpl) GetUnderReplicatedChunks(ctx context.Context, rf, limit, offset int64) ([]types.ChunkReplication, error) {
+	rows, err := s.db.QueryContext(ctx, `
+        SELECT chunk_id, version_id, bucket_id, COUNT(*) FILTER (WHERE status = 'complete') as complete_count
+        FROM chunk_replication
+        GROUP BY chunk_id, version_id, bucket_id
+        HAVING COUNT(*) FILTER (WHERE status = 'complete') < $1
+		LIMIT $2 OFFSET $3
+    `, rf, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("get under replicated chunks: %w", err)
+	}
+
+	defer rows.Close()
+	var candidates []types.ChunkReplication
+	for rows.Next() {
+		var c types.ChunkReplication
+		if err := rows.Scan(
+			&c.ChunkID,
+			&c.VersionID,
+			&c.BucketID,
+			&c.CompleteCount,
+		); err != nil {
+			return nil, fmt.Errorf("scan under replicated chunk: %w", err)
+		}
+		candidates = append(candidates, c)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate under replicated chunks: %w", err)
+	}
+	return candidates, nil
 }
 
 func (s *postgresImpl) migrate() error {
