@@ -1,4 +1,4 @@
-# Blob Vault — Phase Plan
+# blob-vault — Phase Plan
 
 > Small, shippable, testable steps. Each step has a clear goal, deliverable, and exit criteria.
 
@@ -232,13 +232,13 @@ services:
 
 ### Phase 1 Exit Criteria (Full)
 
-- PUT a 1MB file → GET it back → bytes match exactly
-- PUT a 200MB file → GET it back → bytes match exactly (multi-chunk)
-- DELETE a file → GET returns 404
-- Kill Granite → restart → GET still works (data persisted to volume)
-- Manually corrupt a `.chunk` file → GET returns 500 with checksum error
-- `go test ./...` passes with no failures
-- `docker compose up` brings stack up in one command
+- [ ] PUT a 1MB file → GET it back → bytes match exactly
+- [ ] PUT a 200MB file → GET it back → bytes match exactly (multi-chunk)
+- [ ] DELETE a file → GET returns 404
+- [ ] Kill Granite → restart → GET still works (data persisted to volume)
+- [ ] Manually corrupt a `.chunk` file → GET returns 500 with checksum error
+- [ ] `go test ./...` passes with no failures
+- [ ] `docker compose up` brings stack up in one command
 
 ---
 
@@ -398,12 +398,12 @@ granite-3: ZONE=us-east-1c
 
 ### Phase 2 Exit Criteria (Full)
 
-- PUT a file → verify chunks spread across 3 Granite nodes (zone-diverse)
-- All metadata in Postgres — restart Vault-Gate, data survives
-- Kill one Granite node → GET still works
-- New Granite node joins → ring updates, new chunks route to it
-- `go test ./...` passes
-- `docker compose up` brings 3-granite stack up in one command
+- [ ] PUT a file → verify chunks spread across 3 Granite nodes (zone-diverse)
+- [ ] All metadata in Postgres — restart Vault-Gate, data survives
+- [ ] Kill one Granite node → GET still works
+- [ ] New Granite node joins → ring updates, new chunks route to it
+- [ ] `go test ./...` passes
+- [ ] `docker compose up` brings 3-granite stack up in one command
 
 ---
 
@@ -424,10 +424,10 @@ granite-3: ZONE=us-east-1c
 
 **Phase 3 Exit Criteria:**
 
-- Kill one Granite mid-write → other two complete, RF heals to 3 via repair job
-- Corrupt a chunk on one node → read repair restores it from healthy replica
-- Prometheus metric shows 0 under-replicated chunks in steady state
-- Repair job runs on schedule and resolves all pending replication records
+- [ ] Kill one Granite mid-write → other two complete, RF heals to 3 via repair job
+- [ ] Corrupt a chunk on one node → read repair restores it from healthy replica
+- [ ] Prometheus metric shows 0 under-replicated chunks in steady state
+- [ ] Repair job runs on schedule and resolves all pending replication records
 
 ---
 
@@ -452,10 +452,10 @@ granite-3: ZONE=us-east-1c
 
 **Phase 4 Exit Criteria:**
 
-- Kill Obsidian leader → standby elected within 15s → writes resume
-- Add new Granite node → only affected chunks rebalance (not full reshuffle)
-- Hermes replicates a PUT from us-east to eu-west within 5s (local Docker sim)
-- Hermes retries on failure → succeeds on retry → no data loss
+- [ ] Kill Obsidian leader → standby elected within 15s → writes resume
+- [ ] Add new Granite node → only affected chunks rebalance (not full reshuffle)
+- [ ] Hermes replicates a PUT from us-east to eu-west within 5s (local Docker sim)
+- [ ] Hermes retries on failure → succeeds on retry → no data loss
 
 ---
 
@@ -477,10 +477,10 @@ granite-3: ZONE=us-east-1c
 
 **Phase 5 Exit Criteria:**
 
-- A single PUT request produces a trace visible in Jaeger spanning all 3 services
-- Grafana shows live request rate and error rate
-- Every log line has a trace ID that matches the Jaeger trace
-- Prometheus alert fires when a Granite node is killed
+- [ ] A single PUT request produces a trace visible in Jaeger spanning all 3 services
+- [ ] Grafana shows live request rate and error rate
+- [ ] Every log line has a trace ID that matches the Jaeger trace
+- [ ] Prometheus alert fires when a Granite node is killed
 
 ---
 
@@ -501,10 +501,10 @@ granite-3: ZONE=us-east-1c
 
 **Phase 6 Exit Criteria:**
 
-- AWS Go SDK can PUT/GET/DELETE against blob-vault without modification
-- Unsigned request is rejected with 403
-- Presigned URL works for 60s, then returns 403
-- Multipart upload assembles correctly for a 1GB file
+- [ ] AWS Go SDK can PUT/GET/DELETE against blob-vault without modification
+- [ ] Unsigned request is rejected with 403
+- [ ] Presigned URL works for 60s, then returns 403
+- [ ] Multipart upload assembles correctly for a 1GB file
 
 ---
 
@@ -527,10 +527,10 @@ granite-3: ZONE=us-east-1c
 
 **Phase 7 Exit Criteria:**
 
-- `helm install blob-vault ./deploy/helm` deploys full stack to a local K8s cluster (minikube/kind)
-- Kill a Granite pod → StatefulSet restores it → same node ID reattaches to same PVC
-- Scale Vault-Gate to 3 replicas → all handle requests correctly
-- Runbook covers every operational scenario we built for
+- [ ] `helm install blob-vault ./deploy/helm` deploys full stack to a local K8s cluster (minikube/kind)
+- [ ] Kill a Granite pod → StatefulSet restores it → same node ID reattaches to same PVC
+- [ ] Scale Vault-Gate to 3 replicas → all handle requests correctly
+- [ ] Runbook covers every operational scenario we built for
 
 ---
 

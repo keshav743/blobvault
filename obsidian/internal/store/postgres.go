@@ -41,6 +41,10 @@ type Store interface {
 	GetPendingReplications(ctx context.Context, status string, olderThan time.Duration, limit, offset int64) ([]types.ChunkReplication, error)
 	GetUnderReplicatedChunks(ctx context.Context, rf, limit, offset int64) ([]types.ChunkReplication, error)
 
+	GetChunkManifestByChunkID(ctx context.Context, chunkID string) (*types.ChunkManifest, error)
+	GetHealthyReplicaForChunk(ctx context.Context, chunkID string) (string, error)
+	IncrementReplicationAttempts(ctx context.Context, chunkID, nodeID string) (int, error)
+
 	Close() error
 }
 
@@ -431,6 +435,66 @@ func (s *postgresImpl) GetUnderReplicatedChunks(ctx context.Context, rf, limit, 
 		return nil, fmt.Errorf("iterate under replicated chunks: %w", err)
 	}
 	return candidates, nil
+}
+
+func (s *postgresImpl) GetChunkManifestByChunkID(ctx context.Context, chunkID string) (*types.ChunkManifest, error) {
+	var m types.ChunkManifest
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, version_id, bucket_id, chunk_index, chunk_id, size_bytes, checksum_crc, node_ids
+		FROM chunk_manifests
+		WHERE chunk_id = $1
+	`, chunkID)
+	if err := row.Scan(
+		&m.ID,
+		&m.VersionID,
+		&m.BucketID,
+		&m.ChunkIndex,
+		&m.ChunkID,
+		&m.SizeBytes,
+		&m.ChecksumCRC,
+		pq.Array(&m.NodeIDs),
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("get chunk manifest by chunk_id: %w", err)
+	}
+	return &m, nil
+}
+
+// GetHealthyReplicaForChunk returns the node_id of one complete replica for the given chunk.
+func (s *postgresImpl) GetHealthyReplicaForChunk(ctx context.Context, chunkID string) (string, error) {
+	var nodeID string
+	row := s.db.QueryRowContext(ctx, `
+		SELECT node_id FROM chunk_replication
+		WHERE chunk_id = $1 AND status = 'complete'
+		LIMIT 1
+	`, chunkID)
+	if err := row.Scan(&nodeID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", fmt.Errorf("get healthy replica for chunk %s: %w", chunkID, err)
+	}
+	return nodeID, nil
+}
+
+// IncrementReplicationAttempts atomically increments the attempt counter and returns the new value.
+func (s *postgresImpl) IncrementReplicationAttempts(ctx context.Context, chunkID, nodeID string) (int, error) {
+	var newAttempts int
+	row := s.db.QueryRowContext(ctx, `
+		UPDATE chunk_replication
+		SET attempts = attempts + 1, updated_at = NOW()
+		WHERE chunk_id = $1 AND node_id = $2
+		RETURNING attempts
+	`, chunkID, nodeID)
+	if err := row.Scan(&newAttempts); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		return 0, fmt.Errorf("increment replication attempts: %w", err)
+	}
+	return newAttempts, nil
 }
 
 func (s *postgresImpl) migrate() error {

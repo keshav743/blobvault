@@ -1,5 +1,4 @@
 # blob-vault — Architecture Document
-
 > Version 1.0 | Source of truth for all design decisions
 
 ---
@@ -12,14 +11,12 @@ blob-vault is a production-grade, distributed object (blob) storage system inspi
 
 ## 2. Terminology
 
-
-| Term           | Definition                                                                                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Node**       | A single running process of any service (e.g. an Obsidian node, a Granite node)                                                                                                                                                 |
-| **Cluster**    | A logical shard unit containing Obsidian nodes (3, with 1 leader) + Granite nodes (1 per zone). A cluster owns a slice of the bucket keyspace and is fully self-contained. Adding a cluster = horizontal scale unit.            |
-| **Instance**   | A full regional deployment — one or more Clusters + shared regional Postgres + shared regional etcd + shared Redis + one Hermes node. An instance is autonomous and can operate independently if other regions are unreachable. |
-| **Deployment** | The entire blob-vault system spanning all instances across all regions                                                                                                                                                          |
-
+| Term | Definition |
+|---|---|
+| **Node** | A single running process of any service (e.g. an Obsidian node, a Granite node) |
+| **Cluster** | A logical shard unit containing Obsidian nodes (3, with 1 leader) + Granite nodes (1 per zone). A cluster owns a slice of the bucket keyspace and is fully self-contained. Adding a cluster = horizontal scale unit. |
+| **Instance** | A full regional deployment — one or more Clusters + shared regional Postgres + shared regional etcd + shared Redis + one Hermes node. An instance is autonomous and can operate independently if other regions are unreachable. |
+| **Deployment** | The entire blob-vault system spanning all instances across all regions |
 
 > **Note:** Cluster and Instance are **logical groupings only** — no separate process called "cluster" or "instance" exists. They are labels we use to reason about topology and failure domains.
 
@@ -27,15 +24,13 @@ blob-vault is a production-grade, distributed object (blob) storage system inspi
 
 ## 3. Services
 
-
-| Service           | Name           | Role                                                                          |
-| ----------------- | -------------- | ----------------------------------------------------------------------------- |
-| API Gateway       | **Vault-Gate** | External entry point, S3-compatible HTTP API, request routing, auth (Phase 6) |
-| Metadata Service  | **Obsidian**   | Chunk placement, versioning, repair scheduling, cluster coordination          |
-| Storage Node      | **Granite**    | Raw chunk storage on local disk, CRC32C integrity, gRPC API                   |
-| Async Replication | **Hermes**     | Cross-region async replication via Redis Streams                              |
-| Observability     | **Oracle**     | OpenTelemetry collector, Prometheus, Grafana, Loki, Jaeger                    |
-
+| Service | Name | Role |
+|---|---|---|
+| API Gateway | **Vault-Gate** | External entry point, S3-compatible HTTP API, request routing, auth (Phase 6) |
+| Metadata Service | **Obsidian** | Chunk placement, versioning, repair scheduling, cluster coordination |
+| Storage Node | **Granite** | Raw chunk storage on local disk, CRC32C integrity, gRPC API |
+| Async Replication | **Hermes** | Cross-region async replication via Redis Streams |
+| Observability | **Oracle** | OpenTelemetry collector, Prometheus, Grafana, Loki, Jaeger |
 
 ---
 
@@ -120,7 +115,6 @@ blob-vault is a production-grade, distributed object (blob) storage system inspi
 ### 5.1 Vault-Gate
 
 **Responsibilities:**
-
 - Expose S3-compatible REST API (`PUT /bucket/key`, `GET /bucket/key`, `DELETE /bucket/key`, `HEAD /bucket/key`, `GET /bucket` list)
 - Resolve bucket → instance mapping via etcd lookup
 - Forward write requests to the Obsidian leader of the correct instance
@@ -131,7 +125,6 @@ blob-vault is a production-grade, distributed object (blob) storage system inspi
 **Why stateless:** Vault-Gate's job is protocol translation and routing. Keeping it stateless means any instance handles any request, making scaling and failure recovery trivial. No leader election needed here.
 
 **Routing logic (two hops):**
-
 ```
 On any request for bucket "photos":
   Hop 1 — etcd lookup: /blob-vault/buckets/photos/instance → "us-east"
@@ -144,7 +137,6 @@ On any request for bucket "photos":
 Bucket-to-cluster assignment is set **at bucket creation time** and never changes unless explicitly migrated. Vault-Gate does not use consistent hashing — it does an explicit etcd lookup. Consistent hashing is used by Obsidian internally for chunk→Granite placement, which is a separate concern.
 
 **Read data path (redirect pattern):**
-
 ```
 GET /photos/cat.jpg
   1. Vault-Gate → Obsidian: GetChunkManifest(bucket, key)
@@ -160,7 +152,6 @@ Obsidian never touches blob data. It only returns addresses. This keeps Obsidian
 ### 5.2 Obsidian
 
 **Responsibilities:**
-
 - Chunk placement: decide which Granite nodes receive each chunk (zone-aware, consistent hashing)
 - Maintain chunk manifests in Postgres
 - Version management: every PUT creates a new version record
@@ -170,7 +161,6 @@ Obsidian never touches blob data. It only returns addresses. This keeps Obsidian
 - Emit replication jobs to Redis Streams for Hermes (Phase 4)
 
 **Leader election:**
-
 - Each Obsidian node campaigns for a lease at startup
 - etcd key: `/blob-vault/{instance}/clusters/{cluster-id}/obsidian/leader`
 - Keys are namespaced by both instance and cluster-id — Obsidian nodes in Cluster-1 and Cluster-2 compete for entirely separate lease keys, preventing any cross-cluster election collision
@@ -180,7 +170,6 @@ Obsidian never touches blob data. It only returns addresses. This keeps Obsidian
 - Only leader performs write coordination (chunk placement, ring rebalancing)
 
 **Consistent hashing ring:**
-
 - Built in-memory from the Granite node registry in etcd
 - Each Granite node gets N virtual nodes on the ring (configurable, default 150)
 - Chunk ID (derived from blob key + chunk index) is hashed onto the ring
@@ -188,7 +177,6 @@ Obsidian never touches blob data. It only returns addresses. This keeps Obsidian
 - Ring is rebuilt on every Granite membership change event from etcd
 
 **Intra-instance sharding (future):**
-
 - When Postgres becomes a bottleneck, Obsidian shards by `bucket_id`
 - Each shard owns a range of bucket IDs and has its own Postgres
 - Vault-Gate routing table gains one more hop: bucket → instance → obsidian shard
@@ -199,7 +187,6 @@ Obsidian never touches blob data. It only returns addresses. This keeps Obsidian
 ### 5.3 Granite
 
 **Responsibilities:**
-
 - Store and retrieve raw binary chunks
 - Compute and verify CRC32C checksum on every write and read
 - Maintain chunk metadata in local SQLite (WAL mode)
@@ -208,7 +195,6 @@ Obsidian never touches blob data. It only returns addresses. This keeps Obsidian
 - Support background scrub (triggered by Obsidian)
 
 **On-disk layout:**
-
 ```
 /granite-data/
   node.meta                        ← stable node ID (generated once, persisted)
@@ -223,7 +209,6 @@ Obsidian never touches blob data. It only returns addresses. This keeps Obsidian
 **Why subdirectories by first 2 hex chars:** A flat directory with millions of files degrades filesystem performance (ext4 inode limits, directory scan times). Two hex chars creates 256 subdirectories, distributing load evenly. This is the same technique Git uses for `.git/objects/`.
 
 **SQLite schema (per node):**
-
 ```sql
 CREATE TABLE chunks (
   chunk_id     TEXT PRIMARY KEY,
@@ -244,7 +229,6 @@ CREATE TABLE chunks (
 **Node ID stability:** Node ID is generated (UUID) on first boot and written to `node.meta`. On all subsequent restarts, the same ID is read from `node.meta`. This prevents Obsidian from treating a restarted node as a new node and triggering unnecessary rebalancing.
 
 **gRPC API:**
-
 ```protobuf
 service GraniteService {
   rpc PutChunk(PutChunkRequest) returns (PutChunkResponse);
@@ -257,7 +241,6 @@ service GraniteService {
 ```
 
 **Self-registration flow:**
-
 ```
 Granite boots
   → read/generate node ID from node.meta
@@ -273,7 +256,6 @@ Granite boots
 ### 5.4 Hermes
 
 **Responsibilities:**
-
 - Consume replication job events from Redis Streams (per-bucket streams for ordering)
 - For each job: read chunks from source region Granite nodes, write to target region Granite nodes
 - Update replication status in Postgres on success
@@ -289,14 +271,12 @@ Granite boots
 ### 5.5 Oracle
 
 **Responsibilities:**
-
 - OpenTelemetry Collector: receives traces from all services, exports to Jaeger
 - Prometheus: scrapes `/metrics` from all services
 - Grafana: dashboards for cluster health, replication lag, request rates, error rates
 - Loki: aggregates structured logs from all services
 
 Every service emits from day one:
-
 - **Structured logs** via `zerolog` (JSON, with trace ID attached)
 - **Metrics** via `prometheus/client_golang` on `/metrics`
 - **Traces** via OpenTelemetry SDK, exported to OTel Collector
@@ -469,12 +449,10 @@ CREATE INDEX idx_replication_jobs_status ON replication_jobs(status, created_at)
 
 ## 9. Checksum Strategy
 
-
-| Checksum        | Algorithm  | Computed by        | Stored in              | Verified on               | Purpose                                        |
-| --------------- | ---------- | ------------------ | ---------------------- | ------------------------- | ---------------------------------------------- |
-| Chunk integrity | CRC32C     | Granite (write)    | SQLite                 | Granite (every read)      | Detect disk corruption / bitrot                |
-| Blob integrity  | MD5 (ETag) | Vault-Gate (write) | Postgres versions.etag | Client (HTTP ETag header) | S3 compatibility, client-side cache validation |
-
+| Checksum | Algorithm | Computed by | Stored in | Verified on | Purpose |
+|---|---|---|---|---|---|
+| Chunk integrity | CRC32C | Granite (write) | SQLite | Granite (every read) | Detect disk corruption / bitrot |
+| Blob integrity | MD5 (ETag) | Vault-Gate (write) | Postgres versions.etag | Client (HTTP ETag header) | S3 compatibility, client-side cache validation |
 
 These are two independent integrity layers serving two different purposes and must not be conflated.
 
@@ -482,12 +460,10 @@ These are two independent integrity layers serving two different purposes and mu
 
 ## 10. Chunking Strategy
 
-
-| Parameter            | Default | Config Key                         |
-| -------------------- | ------- | ---------------------------------- |
-| Max chunk size       | 64 MB   | `CHUNK_SIZE_MAX_BYTES`             |
-| Small file threshold | 8 MB    | `CHUNK_SIZE_SMALL_THRESHOLD_BYTES` |
-
+| Parameter | Default | Config Key |
+|---|---|---|
+| Max chunk size | 64 MB | `CHUNK_SIZE_MAX_BYTES` |
+| Small file threshold | 8 MB | `CHUNK_SIZE_SMALL_THRESHOLD_BYTES` |
 
 Files under the small file threshold are stored as a single chunk. Files above are split into ceil(size / max_chunk_size) chunks. All chunks — regardless of count — go through the same Granite write path. Obsidian always deals in chunks, never in whole blobs.
 
@@ -520,17 +496,15 @@ Deployment
 
 ## 12. Build Phases
 
-
-| Phase | Name                   | What We Build                                                                                                                                       |
-| ----- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1** | Foundation             | Monorepo structure, Granite (single node, gRPC, SQLite, CRC32C), Vault-Gate (basic PUT/GET/DELETE), Docker Compose with 1 Granite + etcd + Postgres |
-| **2** | Distribution           | Consistent hashing ring in Obsidian, multi-Granite routing, zone-aware placement, Vault-Gate ↔ Obsidian gRPC, multi-node Docker Compose             |
-| **3** | Replication            | RF=3 writes, quorum (W=2/R=2), read repair, pending replication tracking, under-replication detection                                               |
-| **4** | Consensus & Membership | etcd leader election for Obsidian, Granite self-registration with leases, node join/leave handling, ring rebalancing, Hermes async replication      |
-| **5** | Observability          | OpenTelemetry tracing across all services, Prometheus metrics, Grafana dashboards, Loki structured logs, Oracle Docker Compose stack                |
-| **6** | Hardening              | HMAC auth, multipart upload, presigned URLs, versioning API, S3 SDK compatibility testing                                                           |
-| **7** | K8s & Production       | Helm charts, StatefulSets for Granite, HPA for Vault-Gate, PersistentVolumes, production runbook                                                    |
-
+| Phase | Name | What We Build |
+|---|---|---|
+| **1** | Foundation | Monorepo structure, Granite (single node, gRPC, SQLite, CRC32C), Vault-Gate (basic PUT/GET/DELETE), Docker Compose with 1 Granite + etcd + Postgres |
+| **2** | Distribution | Consistent hashing ring in Obsidian, multi-Granite routing, zone-aware placement, Vault-Gate ↔ Obsidian gRPC, multi-node Docker Compose |
+| **3** | Replication | RF=3 writes, quorum (W=2/R=2), read repair, pending replication tracking, under-replication detection |
+| **4** | Consensus & Membership | etcd leader election for Obsidian, Granite self-registration with leases, node join/leave handling, ring rebalancing, Hermes async replication |
+| **5** | Observability | OpenTelemetry tracing across all services, Prometheus metrics, Grafana dashboards, Loki structured logs, Oracle Docker Compose stack |
+| **6** | Hardening | HMAC auth, multipart upload, presigned URLs, versioning API, S3 SDK compatibility testing |
+| **7** | K8s & Production | Helm charts, StatefulSets for Granite, HPA for Vault-Gate, PersistentVolumes, production runbook |
 
 Each phase produces a **fully runnable, demonstrable system.** Nothing breaks between phases.
 
@@ -570,25 +544,22 @@ blob-vault/
 
 ## 14. Key Design Decisions Log
 
-
-| Decision                 | Choice                                     | Justification                                                                                          |
-| ------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Language                 | Go                                         | First-class gRPC, goroutine-based concurrency ideal for fan-out writes, static binaries for containers |
-| Internal comms           | gRPC                                       | Typed, efficient, streaming support for large chunks, code generation from proto                       |
-| External API             | S3-compatible REST                         | Any S3 client works out of the box; massive ecosystem compatibility                                    |
-| Metadata store           | Postgres (regional, shared)                | Unbounded growth, relational queries, future sharding by bucket_id                                     |
-| Coordination store       | etcd (regional, shared)                    | Small key count, strong consistency, native lease + watch primitives                                   |
-| Chunk storage            | SQLite per Granite node                    | Zero ops, crash-safe (WAL), queryable for repair operations                                            |
-| Chunk store abstraction  | Interface (`ChunkStore`)                   | Swap SQLite → BadgerDB if concurrent write throughput requires it                                      |
-| Consensus                | etcd leader election                       | Production-grade Raft without the liability of a custom implementation                                 |
-| Hashing                  | Consistent hashing with virtual nodes      | Minimal reshuffling on node join/leave; same technique as Cassandra/DynamoDB                           |
-| Replication              | RF=3, W=2, R=2 (quorum)                    | Tolerates 1 node failure; W+R > N guarantees no stale reads                                            |
-| Zone placement           | Zone-diverse replica selection             | Full zone failure cannot cause data loss                                                               |
-| Cross-region replication | Async via Hermes                           | Synchronous cross-region writes are a latency disaster; this is industry standard                      |
-| Read data path           | Redirect (Vault-Gate fetches from Granite) | Obsidian stays pure control plane; no data throughput bottleneck                                       |
-| Chunk integrity          | CRC32C                                     | Hardware-accelerated, sufficient for bitrot detection                                                  |
-| Blob integrity           | MD5 ETag                                   | S3 compatibility requirement                                                                           |
-| Node ID                  | Persisted to node.meta                     | Stable across restarts; prevents false membership churn                                                |
-| Deployment               | Docker Compose (dev) → Helm/K8s (prod)     | Fast local iteration; K8s-ready from day one (env config, health checks, graceful shutdown)            |
-
-
+| Decision | Choice | Justification |
+|---|---|---|
+| Language | Go | First-class gRPC, goroutine-based concurrency ideal for fan-out writes, static binaries for containers |
+| Internal comms | gRPC | Typed, efficient, streaming support for large chunks, code generation from proto |
+| External API | S3-compatible REST | Any S3 client works out of the box; massive ecosystem compatibility |
+| Metadata store | Postgres (regional, shared) | Unbounded growth, relational queries, future sharding by bucket_id |
+| Coordination store | etcd (regional, shared) | Small key count, strong consistency, native lease + watch primitives |
+| Chunk storage | SQLite per Granite node | Zero ops, crash-safe (WAL), queryable for repair operations |
+| Chunk store abstraction | Interface (`ChunkStore`) | Swap SQLite → BadgerDB if concurrent write throughput requires it |
+| Consensus | etcd leader election | Production-grade Raft without the liability of a custom implementation |
+| Hashing | Consistent hashing with virtual nodes | Minimal reshuffling on node join/leave; same technique as Cassandra/DynamoDB |
+| Replication | RF=3, W=2, R=2 (quorum) | Tolerates 1 node failure; W+R > N guarantees no stale reads |
+| Zone placement | Zone-diverse replica selection | Full zone failure cannot cause data loss |
+| Cross-region replication | Async via Hermes | Synchronous cross-region writes are a latency disaster; this is industry standard |
+| Read data path | Redirect (Vault-Gate fetches from Granite) | Obsidian stays pure control plane; no data throughput bottleneck |
+| Chunk integrity | CRC32C | Hardware-accelerated, sufficient for bitrot detection |
+| Blob integrity | MD5 ETag | S3 compatibility requirement |
+| Node ID | Persisted to node.meta | Stable across restarts; prevents false membership churn |
+| Deployment | Docker Compose (dev) → Helm/K8s (prod) | Fast local iteration; K8s-ready from day one (env config, health checks, graceful shutdown) |
