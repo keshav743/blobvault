@@ -26,10 +26,13 @@ services:
       - "9000:9000"  
     environment:
       GRPC_PORT: 9000
+      DATA_DIR: /obsidian-data
       INFRA_REGION: ind-blr
       CLUSTER_ID: cluster-1
       POSTGRES_DSN: postgres://blobvault:blobvault@postgres-cluster-1:5432/blobvault?sslmode=disable
       ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
+    volumes:
+      - obsidian-1-data:/obsidian-data  
     depends_on:
       postgres-cluster-1:
         condition: service_healthy
@@ -160,6 +163,7 @@ volumes:
   granite-1-data:
   granite-2-data:
   granite-3-data:
+  obsidian-1-data:
   postgres-cluster-1-data:
   etcd-1-data:
   etcd-2-data:
