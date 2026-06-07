@@ -16,6 +16,7 @@ import (
 	"github.com/blobvault/vaultgate/internal/graniteclient"
 	"github.com/blobvault/vaultgate/internal/manifest"
 	"github.com/blobvault/vaultgate/internal/obsidianclient"
+	"github.com/blobvault/vaultgate/internal/writer"
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
@@ -29,6 +30,7 @@ type Handler struct {
 	graniteClient graniteclient.Client
 	obsidian      obsidianclient.Client
 	manifest      *manifest.Manifest
+	writer        *writer.QuoromWriter
 	logger        *zap.Logger
 }
 
@@ -39,6 +41,7 @@ func NewHandler(
 	graniteClient graniteclient.Client,
 	obsidian obsidianclient.Client,
 	manifest *manifest.Manifest,
+	writer *writer.QuoromWriter,
 	logger *zap.Logger,
 ) *Handler {
 	return &Handler{
@@ -48,6 +51,7 @@ func NewHandler(
 		graniteClient: graniteClient,
 		obsidian:      obsidian,
 		manifest:      manifest,
+		writer:        writer,
 		logger:        logger,
 	}
 }
@@ -88,37 +92,37 @@ func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 			chunkHasher.Write(chunk.Data)
 			ourChecksum := chunkHasher.Sum32()
 
-			// write to a single Granite node
-			// TODO: Phase 3 - fan out to all nodeAddrs with quorum
+			// fan out to all nodeAddrs with quorum
 			chunk.ID = chunkID
-			graniteChecksum, err := h.graniteClient.PutChunk(ctx, chunk, nodeAddrs[0], bucket+"/"+key)
+			writerResult, err := h.writer.Write(ctx, chunk, bucket+"/"+key, nodeAddrs, ourChecksum)
 			if err != nil {
 				return fmt.Errorf("put chunk %d: %w", chunk.Index, err)
 			}
 
-			//verify transit integrity
-			if ourChecksum != graniteChecksum {
-				_ = h.graniteClient.DeleteChunk(ctx, chunkID, nodeAddrs[0])
-				return fmt.Errorf("chunk %d checksum mismatch", chunk.Index)
+			var successfulNodeIDs []string
+			for _, result := range writerResult {
+				successfulNodeIDs = append(successfulNodeIDs, result.NodeAddr)
+				writtenChunks = append(writtenChunks, struct{ id, addr string }{chunkID, nodeAddrs[0]})
 			}
 
-			writtenChunks = append(writtenChunks, struct{ id, addr string }{chunkID, nodeAddrs[0]})
+			// one entry per chunk, not per result
 			chunkEntries = append(chunkEntries, obsidianclient.ChunkEntry{
 				ChunkIndex:  int32(chunk.Index),
 				ChunkID:     chunkID,
 				SizeBytes:   int64(len(chunk.Data)),
-				ChecksumCRC: graniteChecksum,
-				NodeIDs:     nodeAddrs,
+				ChecksumCRC: writerResult[0].Checksum, // all successful nodes have same checksum
+				NodeIDs:     successfulNodeIDs,        // only nodes that confirmed
 			})
 			return nil
 		},
 	)
 
-	// cleanup written chunks
+	// cleanup written chunks - on stream failures
+	// writer internally does clean up on failed writes as well
 	if err != nil {
 		for _, c := range writtenChunks {
 			if cleanupErr := h.graniteClient.DeleteChunk(r.Context(), c.id, c.addr); cleanupErr != nil {
-				h.logger.Warn("failed to cleanup chunk", zap.String("chunk_id", c.id), zap.Error(cleanupErr))
+				h.logger.Warn("cleanup failed", zap.String("chunk_id", c.id), zap.Error(cleanupErr))
 			}
 		}
 		h.logger.Error("put failed", zap.String("bucket", bucket), zap.String("key", key), zap.Error(err))

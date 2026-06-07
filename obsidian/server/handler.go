@@ -99,8 +99,9 @@ func (h *Handler) CommitObject(ctx context.Context, req *genproto.CommitObjectRe
 		return nil, status.Error(codes.InvalidArgument, "version_id is required")
 	}
 
-	// build chunk manifests from request
+	// build chunk manifests from request and replication records
 	manifests := make([]types.ChunkManifest, len(req.GetChunks()))
+	replications := make([]types.ChunkReplication, 0)
 	for i, chunk := range req.GetChunks() {
 		manifests[i] = types.ChunkManifest{
 			ID:          uuid.NewString(),
@@ -112,11 +113,35 @@ func (h *Handler) CommitObject(ctx context.Context, req *genproto.CommitObjectRe
 			ChecksumCRC: chunk.GetChecksumCrc(),
 			NodeIDs:     chunk.GetNodeIds(),
 		}
+
+		confirmedSet := make(map[string]bool)
+		for _, nodeID := range chunk.GetConfirmedNodeIds() {
+			confirmedSet[nodeID] = true
+		}
+		for _, nodeID := range chunk.GetNodeIds() {
+			status := types.ReplicationStatusPending
+			if confirmedSet[nodeID] {
+				status = types.ReplicationStatusComplete
+			}
+			replications = append(replications, types.ChunkReplication{
+				ID:        uuid.NewString(),
+				ChunkID:   chunk.GetChunkId(),
+				VersionID: req.GetVersionId(),
+				BucketID:  req.GetBucketId(),
+				NodeID:    nodeID,
+				Status:    status,
+			})
+		}
 	}
 
 	// store chunk manifests
 	if err := h.store.CreateChunkManifests(ctx, manifests); err != nil {
 		return nil, status.Errorf(codes.Internal, "create chunk manifests: %v", err)
+	}
+
+	// store replication records for repair job to pick up
+	if err := h.store.CreateChunkReplications(ctx, replications); err != nil {
+		return nil, status.Errorf(codes.Internal, "create replication records: %v", err)
 	}
 
 	// commit version — mark complete, set etag + size

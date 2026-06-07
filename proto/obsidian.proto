@@ -87,6 +87,7 @@ message ChunkManifestEntry {
   int64 size_bytes = 3;
   uint32 checksum_crc = 4;
   repeated string node_ids = 5;
+  repeated string confirmed_node_ids = 6;
 }
 
 // On PutObject, response from obisidian consists of the placement info of each chunk

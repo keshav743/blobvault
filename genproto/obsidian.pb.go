@@ -621,14 +621,15 @@ func (x *DeleteObjectResponse) GetChunks() []*ChunkManifestEntry {
 // Used when commiting the blob after we have successfully wrote it to a quorom of nodes
 // Also returned when a blob is requested as we need to find the nodes where the data is present
 type ChunkManifestEntry struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ChunkIndex    int32                  `protobuf:"varint,1,opt,name=chunk_index,json=chunkIndex,proto3" json:"chunk_index,omitempty"`
-	ChunkId       string                 `protobuf:"bytes,2,opt,name=chunk_id,json=chunkId,proto3" json:"chunk_id,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	ChecksumCrc   uint32                 `protobuf:"varint,4,opt,name=checksum_crc,json=checksumCrc,proto3" json:"checksum_crc,omitempty"`
-	NodeIds       []string               `protobuf:"bytes,5,rep,name=node_ids,json=nodeIds,proto3" json:"node_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ChunkIndex       int32                  `protobuf:"varint,1,opt,name=chunk_index,json=chunkIndex,proto3" json:"chunk_index,omitempty"`
+	ChunkId          string                 `protobuf:"bytes,2,opt,name=chunk_id,json=chunkId,proto3" json:"chunk_id,omitempty"`
+	SizeBytes        int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	ChecksumCrc      uint32                 `protobuf:"varint,4,opt,name=checksum_crc,json=checksumCrc,proto3" json:"checksum_crc,omitempty"`
+	NodeIds          []string               `protobuf:"bytes,5,rep,name=node_ids,json=nodeIds,proto3" json:"node_ids,omitempty"`
+	ConfirmedNodeIds []string               `protobuf:"bytes,6,rep,name=confirmed_node_ids,json=confirmedNodeIds,proto3" json:"confirmed_node_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ChunkManifestEntry) Reset() {
@@ -692,6 +693,13 @@ func (x *ChunkManifestEntry) GetChecksumCrc() uint32 {
 func (x *ChunkManifestEntry) GetNodeIds() []string {
 	if x != nil {
 		return x.NodeIds
+	}
+	return nil
+}
+
+func (x *ChunkManifestEntry) GetConfirmedNodeIds() []string {
+	if x != nil {
+		return x.ConfirmedNodeIds
 	}
 	return nil
 }
@@ -813,7 +821,7 @@ const file_proto_obsidian_proto_rawDesc = "" +
 	"\x14DeleteObjectResponse\x12\x1d\n" +
 	"\n" +
 	"version_id\x18\x01 \x01(\tR\tversionId\x124\n" +
-	"\x06chunks\x18\x02 \x03(\v2\x1c.obsidian.ChunkManifestEntryR\x06chunks\"\xad\x01\n" +
+	"\x06chunks\x18\x02 \x03(\v2\x1c.obsidian.ChunkManifestEntryR\x06chunks\"\xdb\x01\n" +
 	"\x12ChunkManifestEntry\x12\x1f\n" +
 	"\vchunk_index\x18\x01 \x01(\x05R\n" +
 	"chunkIndex\x12\x19\n" +
@@ -821,7 +829,8 @@ const file_proto_obsidian_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12!\n" +
 	"\fchecksum_crc\x18\x04 \x01(\rR\vchecksumCrc\x12\x19\n" +
-	"\bnode_ids\x18\x05 \x03(\tR\anodeIds\"k\n" +
+	"\bnode_ids\x18\x05 \x03(\tR\anodeIds\x12,\n" +
+	"\x12confirmed_node_ids\x18\x06 \x03(\tR\x10confirmedNodeIds\"k\n" +
 	"\x0eChunkPlacement\x12\x1f\n" +
 	"\vchunk_index\x18\x01 \x01(\x05R\n" +
 	"chunkIndex\x12\x19\n" +
