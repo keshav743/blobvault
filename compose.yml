@@ -9,12 +9,17 @@ services:
       - "8001:8001"
     environment:
       HTTP_PORT: 8001
-      GRANITE_ADDR: granite-1:50051
-      OBSIDIAN_ADDR: obsidian-1:9000
+      INFRA_REGION: ind-blr
       PER_CHUNK_SIZE_BYTES: 67108864
+      ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
     depends_on:
       - granite-1
+      - granite-2
+      - granite-3
       - obsidian-1
+      - obsidian-2
+      - obsidian-3
+      - etcd-1
     restart: unless-stopped
 
   # ── Metadata Service ──────────────────────────────────────
@@ -22,9 +27,11 @@ services:
     build:
       context: .
       dockerfile: obsidian/Dockerfile
+    hostname: obsidian-1
     ports:
-      - "9000:9000"  
+      - "9000:9000"
     environment:
+      HOSTNAME: obsidian-1
       GRPC_PORT: 9000
       DATA_DIR: /obsidian-data
       INFRA_REGION: ind-blr
@@ -32,7 +39,56 @@ services:
       POSTGRES_DSN: postgres://blobvault:blobvault@postgres-cluster-1:5432/blobvault?sslmode=disable
       ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
     volumes:
-      - obsidian-1-data:/obsidian-data  
+      - obsidian-1-data:/obsidian-data
+    depends_on:
+      postgres-cluster-1:
+        condition: service_healthy
+      etcd-1:
+        condition: service_started
+    restart: unless-stopped
+
+  obsidian-2:
+    build:
+      context: .
+      dockerfile: obsidian/Dockerfile
+    hostname: obsidian-2
+    ports:
+      - "9001:9000"
+    environment:
+      HOSTNAME: obsidian-2
+      GRPC_PORT: 9000
+      DATA_DIR: /obsidian-data
+      INFRA_REGION: ind-blr
+      CLUSTER_ID: cluster-1
+      POSTGRES_DSN: postgres://blobvault:blobvault@postgres-cluster-1:5432/blobvault?sslmode=disable
+      ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
+    volumes:
+      - obsidian-2-data:/obsidian-data
+    depends_on:
+      postgres-cluster-1:
+        condition: service_healthy
+      etcd-1:
+        condition: service_started
+    restart: unless-stopped
+
+  obsidian-3:
+    build:
+      context: .
+      dockerfile: obsidian/Dockerfile
+
+    hostname: obsidian-3
+    ports:
+      - "9002:9000"
+    environment:
+      HOSTNAME: obsidian-3
+      GRPC_PORT: 9000
+      DATA_DIR: /obsidian-data
+      INFRA_REGION: ind-blr
+      CLUSTER_ID: cluster-1
+      POSTGRES_DSN: postgres://blobvault:blobvault@postgres-cluster-1:5432/blobvault?sslmode=disable
+      ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
+    volumes:
+      - obsidian-3-data:/obsidian-data
     depends_on:
       postgres-cluster-1:
         condition: service_healthy
@@ -93,7 +149,7 @@ services:
     depends_on:
       etcd-1:
         condition: service_started
-    restart: unless-stopped        
+    restart: unless-stopped
 
   # ── Metadata Store (per cluster) ──────────────────────────
   postgres-cluster-1:
@@ -164,6 +220,8 @@ volumes:
   granite-2-data:
   granite-3-data:
   obsidian-1-data:
+  obsidian-2-data:
+  obsidian-3-data:
   postgres-cluster-1-data:
   etcd-1-data:
   etcd-2-data:

@@ -244,3 +244,46 @@
       Similar to repair job but for incomplete uploads
 
 **Priority:** Phase 4 — investigate and verify after repair job is working
+
+---
+
+## Crash Recovery & Partial State (Cross-Cutting)
+
+> None of these are handled today. Audit and fix before Phase 6 hardening.
+
+### Vault-Gate
+- [ ] Crash mid-PUT after chunks written but before CommitObject
+      chunks exist on Granite, version stays `pending` in Postgres forever
+      fix: orphaned pending version cleanup job (scan versions status=pending older than threshold, delete chunks, mark version deleted)
+- [ ] Crash mid-DELETE after Obsidian marks deleted but before Granite chunks removed
+      fix: scrub job cross-references versions status=deleted with Granite — deletes orphaned chunks
+- [ ] No request size limit on PUT — OOM possible on huge upload
+      fix: cap at configurable max (e.g. 5GB), return 413 early
+
+### Obsidian
+- [ ] Crash mid-CommitObject — version stays pending, chunk_manifests partially inserted (tx rollback handles partial inserts ✅ but version stays pending)
+      fix: same orphaned version cleanup job as above
+- [ ] Leader crash mid-repair — repair job was in-flight, records stay pending
+      fix: stateless repair loop — next elected leader picks up same pending records on next tick ✅ (already handled by design)
+- [ ] Obsidian restart loses in-memory ring state
+      fix: ring rebuilt from etcd on startup via membership watcher ✅ (already handled)
+- [ ] Repair loop holds chunk bytes in memory (up to 64MB per goroutine × 100 concurrent)
+      fix: cap repair concurrency, add semaphore to repairLoop
+
+### Granite
+- [ ] Crash mid-PutChunk — partial .chunk file on disk, no SQLite record
+      fix: scrub job detects orphaned files (file exists, no SQLite row or size mismatch) and deletes them
+- [ ] Crash mid-DeleteChunk — SQLite row deleted but file remains (or vice versa)
+      fix: scrub reconciles SQLite vs disk on startup
+- [ ] SQLite WAL file left open after crash — next boot may need WAL recovery
+      fix: verify SQLite WAL mode handles this automatically (it does, but add startup integrity check)
+- [ ] Disk full — PutChunk fails mid-write, partial file left
+      fix: pre-check available space before write; cleanup partial file on error
+
+### General
+- [ ] No graceful shutdown handling (SIGTERM) on any service
+      fix: Phase 7 K8s item — but add signal handling + drain before that
+- [ ] etcd client reconnect on partition — all services assume etcd always reachable
+      fix: verify etcd client v3 handles reconnect automatically (it does), add readiness probe that fails if etcd unreachable
+- [ ] Postgres connection lost mid-transaction — error returned but no retry
+      fix: add retry with backoff on transient Postgres errors (connection reset, serialization failure)
